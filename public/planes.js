@@ -1,0 +1,54 @@
+import {temperature} from './invierno.js'
+import {mind} from './mente.js'
+import {awake,goals,parties,record,population} from './sociedad.js'
+import {jobs,traits,day,clock,structures} from './mundo.js'
+
+export const interval=300000
+export function snapshot(w,people){
+  const info=['Día '+day(w),clock(w.time),`Navidad, ${temperature(w.time)} °C y ${w.wood} de madera`,population(w)+' habitantes',w.food+' raciones',
+    w.gold+' monedas públicas',w.current?'Obra: '+structures[w.current.type][0]:'Sin obra',
+    w.cases.filter(c=>c.status==='Abierto').length+' casos abiertos'].join(', ')
+  return {info,people:people.map(p=>{
+    const partner=w.people[p.partner]
+    const memory=p.book[0]?.[1]||p.memories[0]?.[1]||''
+    return [p.name,p.age+' años',jobs[p.job],traits[p.trait],mind(w,p).label,goals[p.goal],parties[p.party],
+      p.coins+' monedas','saciedad/energía/ánimo '+[p.full,p.energy,p.mood].join('/'),
+      partner?'pareja '+partner.name:'',p.story?.slice(0,86),p.secret?'Secreto: '+p.secret.slice(0,58):'',
+      'Recuerdo: '+memory.slice(0,88)].filter(Boolean).join(' · ').slice(0,420)
+  })}
+}
+export function batch(w){
+  const list=w.people.filter(p=>awake(w,p))
+  const start=(w.offset||0)%Math.max(1,list.length)
+  return list.slice(start).concat(list.slice(0,start)).slice(0,12)
+}
+export function accept(w,group,results){
+  const until=w.time+30
+  w.dialogues=[]
+  results.forEach(({plans,dialogue},j)=>{
+    const part=group.slice(j*6,j*6+6)
+    plans.forEach(([action,party,line],i)=>{
+      const p=part[i]
+      if(!p||!awake(w,p))return
+      p.agenda={action:action===4&&!w.current?0:action,until,pending:true}
+      p.party=party;p.idea=line;p.plan=null
+      record(w,p,'«'+line+'»')
+    })
+    if(!dialogue)return
+    const a=part[dialogue.a],b=part[dialogue.b]
+    if(!awake(w,a)||!awake(w,b))return
+    w.dialogues.push({a:a.id,b:b.id,node:a.node,subject:dialogue.question,answer:dialogue.answer,until})
+    // Después del plan individual, se buscan en un punto común.
+    a.meet=b.meet=until
+  })
+  w.offset=(w.offset||0)+group.length
+  w.geminiRounds=(w.geminiRounds||0)+1
+  w.lastGemini=w.time
+}
+export function forgetPlans(w){
+  w.dialogues=[]
+  for(const p of w.people){
+    if(p.agenda)p.idea=''
+    delete p.agenda;delete p.meet
+  }
+}
