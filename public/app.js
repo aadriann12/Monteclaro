@@ -241,7 +241,7 @@ function crewList(group){
 }
 const valleyArt='<canvas class="regionArt" width="720" height="282" aria-label="Paisaje de La Vega"></canvas>'
 function showValley(){
-  go(2106,500,Math.max(.66,innerWidth/1640,Math.min(innerWidth/1060,innerHeight/855)))
+  go(2106,500,Math.max(innerHeight/925,innerWidth/1640,Math.min(innerWidth/1060,innerHeight/855)))
 }
 function valleyView(){
   const l=activeSite(w)

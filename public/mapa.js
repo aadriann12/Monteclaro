@@ -24,7 +24,7 @@ export const ready=Promise.all([map,sprites,objects,buildings].map(img=>img.deco
 const base=()=>Math.max(.82,Math.max(innerWidth/1480,innerHeight/925))
 let width=0,height=0,ratio=1,left,top,labels=[],targets=[],pointer,down=false
 export const camera={x:793,y:514,z:base(),follow:null,selected:null}
-const minZoom=()=>Math.min(width/mapWidth,height/mapHeight)
+const minZoom=()=>Math.max((width+1)/mapWidth,(height+1)/mapHeight)
 export function go(x=793,y=514,z=base()){
   Object.assign(camera,{x,y,z,follow:null})
   constrain()
@@ -34,8 +34,8 @@ export function pan(dx,dy){
   constrain()
 }
 function constrain(){
-  const c=camera
-  c.z=clamp(c.z,minZoom(),Math.max(5,base()*1.8))
+  const c=camera,min=minZoom()
+  c.z=clamp(c.z,min,Math.max(5,base()*1.8,min*2))
   const dx=Math.min(mapWidth/2,width/2/c.z),dy=Math.min(mapHeight/2,height/2/c.z)
   c.x=clamp(c.x,dx,mapWidth-dx)
   c.y=clamp(c.y,dy,mapHeight-dy)
