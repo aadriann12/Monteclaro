@@ -2,6 +2,12 @@
 
 Imágenes originales creadas con la herramienta integrada de generación de imágenes. Los recursos que necesita el juego están en `public/assets/`, codificados en WebP. El mapa de la villa recupera la primera ilustración.
 
+## Terreno y parcelas
+
+El motor compone el paisaje a la resolución del mundo antes de aplicar el zoom. `public/relieve.js` toma los árboles de la ilustración original y calcula la nieve según el material y la luz de cada píxel. `public/navidad.js` sitúa las guirnaldas en las cornisas y el abeto sobre la fuente. Las bombillas y las farolas conservan sus posiciones al anochecer.
+
+`public/parcelas.js` adapta los edificios de `obras.webp` al terreno y a la estación. Las fachadas, las sombras, los senderos y los letreros usan coordenadas visuales. Los accesos de la simulación mantienen sus identificadores originales para conservar las rutas guardadas. Si se edita una parcela, hay que comprobar la fachada, el sendero de entrada y el punto que abre su ficha.
+
 ## La Vega · public/paisaje.js
 
 El terreno al este del puente, la laguna, los pinos, las plantas y las fases de obra se dibujan en Canvas. Los caminos comparten coordenadas con las rutas de los vecinos en `public/calles.js`. Una semilla de decoración independiente conserva la disposición del paisaje entre sesiones y estaciones sin cambiar las decisiones de los personajes.
