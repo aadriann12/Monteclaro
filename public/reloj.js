@@ -25,12 +25,14 @@ function realign(w,delta){
     w.visitor.arrived+=delta
     w.visitor.until+=delta
   }
+  for(const m of w.playerMarks||[])m.time+=delta
   if(w.vega){
     for(const key of ['nextVisit','nextBuild','ripe','regrow'])if(w.vega[key]>old)w.vega[key]+=delta
   }
   for(const p of w.people){
     if(p.nextTrip>old)p.nextTrip+=delta
     if(p.jail>old)p.jail+=delta
+    if(p.sickUntil>old)p.sickUntil+=delta
     if(p.agenda)p.agenda.until+=delta
     if(p.meet)p.meet+=delta
     if(p.plan!=null)p.planTime+=delta

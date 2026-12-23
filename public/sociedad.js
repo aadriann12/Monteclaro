@@ -198,9 +198,16 @@ export function chat(w,p,q){
   contact(w,p,q)
   if(p.partner==null&&q.partner==null&&p.friends[q.id]>=20&&roll(w)<(p.goal===4?.65:.16)&&
     !p.parents.includes(q.id)&&!q.parents.includes(p.id)&&!p.parents.some(id=>q.parents.includes(id))){
-    p.partner=q.id;q.partner=p.id
-    record(w,p,'Empecé una relación con '+label(q)+'.');record(w,q,'Empecé una relación con '+label(p)+'.')
-    news(w,5,p.name+' y '+q.name+' son pareja.',p.id)
+    if(p.courting===q.id||q.courting===p.id||p.friends[q.id]>=35){
+      p.partner=q.id;q.partner=p.id
+      delete p.courting;delete q.courting
+      record(w,p,'Empecé una relación con '+label(q)+'.');record(w,q,'Empecé una relación con '+label(p)+'.')
+      news(w,5,p.name+' y '+q.name+' son pareja.',p.id)
+    }else{
+      p.courting=q.id;q.courting=p.id
+      record(w,p,'Siento algo especial por '+label(q)+'.');record(w,q,'Siento algo especial por '+label(p)+'.')
+      news(w,5,p.name+' y '+q.name+' empiezan a cortejarse.',p.id)
+    }
   }
 }
 function family(w,birth){
@@ -230,6 +237,18 @@ function family(w,birth){
       news(w,5,'Nació '+label(baby)+' en '+district(baby)+'.',baby.id)
     }
   }
+  if(currentDay(w)%12===0){
+    const living=w.people.filter(resident)
+    if(living.length){
+      const bday=living[currentDay(w)%living.length]
+      bday.mood=cap(bday.mood+10)
+      const home=w.homes[bday.address]
+      if(home)for(const id of home.occupants)if(id!==bday.id&&w.people[id]&&!w.people[id].dead)w.people[id].mood=cap(w.people[id].mood+5)
+      if(bday.partner!=null&&w.people[bday.partner]&&!w.people[bday.partner].dead)w.people[bday.partner].mood=cap(w.people[bday.partner].mood+5)
+      record(w,bday,'Celebré mi cumpleaños n.º '+bday.age+'.')
+      news(w,5,'Hoy cumple '+bday.age+' años '+bday.name+'.',bday.id)
+    }
+  }
 }
 function death(w,p){
   delete p.trip
@@ -248,7 +267,7 @@ function death(w,p){
   p.coins=0
   for(const q of w.people)delete q.friends[p.id]
   p.plan=null;p.source=null;p.shop=null
-  delete p.bed;delete p.agenda;delete p.meet
+  delete p.bed;delete p.agenda;delete p.meet;delete p.courting;delete p.careFor;delete p.together;delete p.sickUntil
   w.dialogues=w.dialogues?.filter(d=>d.a!==p.id&&d.b!==p.id)
   for(const h of w.homes){
     h.occupants=h.occupants.filter(id=>id!==p.id)
@@ -310,7 +329,7 @@ export function judge(w,c,id){
   }
   c.status=p.dead?'Archivado':'Resuelto'
   if(!p.dead){
-    delete p.bed;delete p.agenda;delete p.meet
+    delete p.bed;delete p.agenda;delete p.meet;delete p.courting;delete p.careFor;delete p.together;delete p.sickUntil
     delete p.trip
     p.jail=Math.max(p.jail||0,w.time)+(c.kind==='Asesinato'?4320:720)
     p.route=[];p.node=nearest(794,348);[p.x,p.y]=points[p.node]
@@ -319,7 +338,14 @@ export function judge(w,c,id){
     const back=Math.min(c.loss||0,p.coins)
     p.coins-=back
     const victim=w.people[c.victim]
-    if(!victim.dead)victim.coins+=back
+    if(!victim.dead){
+      victim.coins+=back
+      if(c.kind==='Robo'){
+        victim.grudges??={}
+        victim.grudges[p.id]='Me robó monedas.'
+        victim.friends[p.id]=0
+      }
+    }
     else w.gold+=back
     record(w,p,'Condena por el caso '+c.id+'.')
     if(p.id===w.mayor)w.mayor=w.people.find(q=>active(w,q))?.id??0

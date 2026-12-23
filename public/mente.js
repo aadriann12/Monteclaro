@@ -1,3 +1,4 @@
+import {profileOf} from './realismo.js'
 const clamp=n=>Math.min(100,Math.max(0,Math.round(n)))
 const remaining=(until,time,duration)=>clamp(((until||0)-time)*100/duration)
 const goals=[
@@ -22,7 +23,9 @@ export function mind(w,p){
   const gap=Math.max(0,t-(p.lastCompany??p.arrival??t))
   const partner=w.people[p.partner]
   const rival=w.people[p.rival]
-  const loneliness=clamp(gap/(p.goal===3?4:6)+(p.goal===4&&!partner?12:0))
+  const prof=profileOf(p)
+  const lonelyDiv=prof.social==='introvert'?8:prof.social==='extrovert'?4:6
+  const loneliness=clamp(gap/lonelyDiv+(p.goal===4&&!partner?12:0))
   const fear=remaining(p.scaredUntil,t,720)
   const grief=remaining(p.lossUntil,t,2880)
   const jealousy=partner&&rival&&!rival.dead?remaining(p.jealousUntil,t,360):0
@@ -37,7 +40,9 @@ export function mind(w,p){
     else{label='En familia';thought='¿Cuándo iremos a la plaza?'}
   }
   else if(p.full<=22){label='Hambre';thought='Tengo que comer algo cuanto antes.';need=1}
+  else if(p.sickUntil>t){label='Resfriado';thought='He pillado un resfriado. Mejor me quedo al calor.';need=2}
   else if(p.cold>=65){label='Mucho frío';thought=w.homes[p.address]?.heat?'Necesito volver a casa y sentarme junto al fuego.':'Voy a refugiarme en casa. Nos falta leña.';need=2}
+  else if(p.careFor!=null&&w.people[p.careFor]){label='Cuidando';thought='Voy a llevarle caldo caliente a '+w.people[p.careFor].name+'.'}
   else if(p.energy<=18){label='Agotamiento';thought='Necesito recuperar fuerzas.';need=2}
   else if(fear>48){label='Miedo';thought='Después de lo que ha pasado, prefiero estar en casa.';need=2}
   else if(grief>20){label='Tristeza';thought='Echo de menos a '+p.lost+'. Me vendría bien hablar.';need=3}
@@ -59,6 +64,7 @@ export function mind(w,p){
   else if(p.mood<40){label='Desánimo';thought='Voy a despejarme un poco.';need=5}
   else if(p.cold>=40){label='Con frío';thought='Menos mal que he traído la bufanda.'}
   else if(p.job===2&&w.wood<24)thought='Voy a cortar más leña para el barrio.'
+  else if(p.courting!=null&&w.people[p.courting]&&!p.idea&&p.wait>8)thought='Ojalá me cruce hoy con '+w.people[p.courting].name+'.'
   else if(!p.idea&&p.wait>10)thought=goals[p.goal]
   return {label,thought,loneliness,stress,fear,grief,jealousy,ambition,need}
 }
@@ -85,6 +91,11 @@ export function conversation(w,p,q){
   if(a.fear>30)return ['¿Has oído algo del caso? Me cuesta salir.','Si quieres, te acompaño de vuelta.']
   if(a.grief>20)return ['Hoy me he acordado mucho de '+p.lost+'.','Cuéntame algo que os hiciera reír.']
   if(a.jealousy&&p.partner===q.id)return ['Vi que hablabas con '+w.people[p.rival].name+'. ¿Va todo bien?','Sí, vamos a dar una vuelta y te lo cuento.']
+  if(p.grudges?.[q.id])return ['Todavía no olvido lo que pasó.','Quizá algún día podamos hablarlo con calma.']
+  if(p.favors?.[q.id])return ['No olvido que me ayudaste cuando iba justo.','Para eso estamos los vecinos.']
+  if(p.sickUntil>w.time||q.sickUntil>w.time)return ['Menudo resfriado ronda por la villa…','Descansa junto a la estufa, te vendrá bien un caldo.']
+  if(p.courting===q.id)return ['Me alegra coincidir contigo hoy, '+q.name+'.','A mí también. ¿Damos una vuelta luego?']
+  if(w.playerMarks?.[0]&&w.time-w.playerMarks[0].time<720&&(Math.floor(w.time/13)+p.id)%4===0)return ['¿Te enteraste de que '+w.playerMarks[0].text+'?','Sí, todo el barrio lo comenta hoy.']
   if(a.label==='Preocupación')return [a.thought,'En el mercado a veces necesitan ayuda.']
   if(p.rumor||q.rumor)return ['¿Qué se comenta en la plaza?','Dicen que '+(p.rumor||q.rumor)+'.']
   if(a.loneliness>=65)return ['¡'+q.name+'! Qué ganas tenía de verte.','Vamos a sentarnos un rato. ¿Cómo estás?']

@@ -1,3 +1,4 @@
+import {weather,profileOf,notePlayerAction,addGrudge,initRealismo} from './realismo.js'
 import {buildRecap,festival,prioritizeTask,tradeVisitor,rankOf,initVida} from './vida.js'
 import {drawRelations,drawCharts} from './graficos.js'
 import {sound} from './sonido.js'
@@ -203,16 +204,27 @@ function citizenView(p) {
   const canFollow=!p.bed&&!(p.jail>w.time)
   const canChat=active(w,p)&&!p.bed
   const rank=p.age>=18?rankOf(p):null
+  const prof=profileOf(p)
+  const favorEntries=p.favors?Object.entries(p.favors):[]
+  const grudgeEntries=p.grudges?Object.entries(p.grudges):[]
   return '<div class="face">'+face(p)+'<div><b>'+esc(person(p))+'</b><small>'+(p.age<18?'Infancia':jobs[p.job]+(rank?' · '+rank.name:''))+' · '+p.age+' años'+' · '+traits[p.trait]+'</small><small>'+place(p)+'</small></div></div>'+
     '<p class="note">'+status(p)+(ai?' · '+esc(p.source):'')+'</p>'+
     (p.dead?'<p>Su historia queda en el archivo de la villa.</p>':'<p class="balloon"><b>'+m.label+'</b><br>«'+esc(m.thought)+'»</p>'+
+    '<div class="chips"><span class="chip">'+prof.socialLabel+'</span><span class="chip">Le gusta '+prof.favSpot+'</span><span class="chip">Habla '+prof.voiceStyle+'</span>'+
+      (p.sickUntil>w.time?'<span class="chip gold">Resfriado</span>':'')+
+      (p.courting!=null&&w.people[p.courting]?'<span class="chip gold">Cortejando a '+esc(w.people[p.courting].name)+'</span>':'')+
+      (p.secretRevealed?'<span class="chip">Secreto conocido en la plaza</span>':'')+'</div>'+
     (p.bed?button('home:'+p.address,'Ver vivienda','secondary'):(canFollow||canChat)?choices(...[canFollow?button('follow','Seguir'):'',canChat?button('chat','Conversar','secondary'):''].filter(Boolean)):'')+
     (rank?'<div class="chips"><span class="chip gold">'+rank.name+'</span><span class="chip">'+(p.xp||0)+' exp.</span></div>'+(rank.next?meter('Progreso hacia siguiente grado',Math.round(((p.xp||0)/rank.next)*100),(p.xp||0)+' / '+rank.next,'#ffda78'):''):'')+
     '<p>Rutina nocturna · '+clock(bedtime(p))+' – '+clock(wakeTime(p))+'</p>'+
     '<p class="winterNote">❄ '+(p.bed==='asleep'?'En casa':p.layers===2?'Abrigo, gorro y bufanda':'Abrigo y bufanda')+' · '+hearth(w.homes[p.address])+'</p>'+
     meter('Frío acumulado',p.cold,p.cold+' %','#85dfff')+meter('Saciedad',p.full,p.full+' %','#ffca62')+meter('Energía',p.energy)+meter('Ánimo',p.mood,p.mood+' %','#c694fa')+
     '<h3>Estado emocional</h3>'+[['Estrés',m.stress],['Soledad',m.loneliness],['Ambición',m.ambition],['Miedo',m.fear],['Duelo',m.grief],['Celos',m.jealousy]].filter(([,n],i)=>n||i<3).map(([label,n])=>meter(label,n,n+' %',label==='Ambición'?'#86ceff':'#fa987c')).join('')+
-    '<h3>Reflexiones</h3>'+(p.reflections?.length?p.reflections.map(r=>'<p class="note">'+esc(r)+'</p>').join(''):'<p>Se formarán al final del día.</p>'))+personal(p)+choices(button('relations','Mapa de relaciones','secondary'),button('people','Ver todos los habitantes','secondary'))+
+    '<h3>Reflexiones</h3>'+(p.reflections?.length?p.reflections.map(r=>'<p class="note">'+esc(r)+'</p>').join(''):'<p>Se formarán al final del día.</p>')+
+    (favorEntries.length||grudgeEntries.length||p.known?.length?'<h3>Favores y rencores</h3>'+
+      favorEntries.map(([id,f])=>w.people[id]?row(face(w.people[id]),'Debe '+f.amount+' monedas a '+esc(w.people[id].name),esc(f.note),'person:'+id,'›'):'').join('')+
+      grudgeEntries.map(([id,reason])=>w.people[id]?row(face(w.people[id]),'Rencor con '+esc(w.people[id].name),esc(reason),'person:'+id,'›'):'').join('')+
+      (p.known?.length?'<p><small>Secretos conocidos: '+p.known.length+'</small></p>':''):''))+personal(p)+choices(button('relations','Mapa de relaciones','secondary'),button('people','Ver todos los habitantes','secondary'))+
     '<h3>Preferencia política</h3>'+row(icon(policies[p.party][2]),policies[p.party][0],p.id===w.mayor?'Alcaldía':'Asamblea vecinal','politics')+
     (ties.length?'<h3>Amistades</h3>'+ties.map(id=>row(face(w.people[id]),esc(person(w.people[id])),'Afinidad del '+p.friends[id]+' %','person:'+id)).join(''):'')+
     '<h3>Recuerdos</h3>'+ (p.memories.map(([t,s])=>'<p><b>'+clock(t)+'</b> · '+esc(s)+'</p>').join('')||'<p>Aún no hay recuerdos.</p>')
@@ -731,14 +743,15 @@ function discussions(p){
   return w.talks.filter(t=>!p||[t.a,t.b].includes(p.id)).slice(0,6).map(t=>'<p class="balloon"><b>'+clock(t.time)+' · '+esc(w.people[t.a].name)+'</b> '+esc(t.subject)+'</p><p class="balloon"><b>'+esc(w.people[t.b].name)+'</b> '+esc(t.answer)+'</p>').join('')
 }
 function festivalCard(){
-  const f=festival(w)
-  return '<div class="taskCard'+(f.active?' priority':'')+'"><b>'+esc(f.dayName)+' · '+esc(f.name)+'</b><small>'+(f.active?'En curso ahora':'Calendario semanal')+'</small><p>'+esc(f.desc)+'</p></div>'
+  const f=festival(w),wx=weather(w,options.winter)
+  return '<div class="taskCard'+(f.active?' priority':'')+'"><b>'+esc(f.dayName)+' · '+esc(f.name)+'</b><small>'+(f.active?'En curso ahora':'Calendario semanal')+' · '+esc(wx.label)+'</small><p>'+esc(f.desc)+'</p></div>'
 }
 function winterPanel(){
   const homes=households(w),warm=homes.filter(heated).length
   const cold=w.people.filter(p=>resident(p)&&p.cold>=40)
   const guests=diners(w).length
-  return festivalCard()+'<div class="winterScene"><canvas width="710" height="232"></canvas><small>❄ '+(storm(w.time)?'Helada intensa':'Invierno en la villa')+'</small><strong>'+temperature(w.time)+' °C</strong><span>Plaza Mayor · '+clock(w.time)+'</span></div>'+
+  const wx=weather(w,options.winter)
+  return festivalCard()+'<div class="winterScene"><canvas width="710" height="232"></canvas><small>❄ '+esc(wx.label)+' · '+(storm(w.time)?'Helada intensa':'Invierno en la villa')+'</small><strong>'+temperature(w.time)+' °C</strong><span>Plaza Mayor · '+clock(w.time)+'</span></div>'+
     '<div class="forecast">'+forecast(w.time).map(({time,degrees},i)=>'<div>'+(i?clock(time):'Ahora')+'<b>'+degrees+'°</b></div>').join('')+'</div>'+
     '<p>Previsión simulada para las próximas 12 horas. Los vecinos se abrigan y acortan sus paseos. Al llegar al 65 % de frío buscan refugio en su siguiente decisión.</p>'+
     '<h3>Estufas encendidas · '+warm+' de '+homes.length+'</h3>'+
@@ -919,6 +932,13 @@ document.addEventListener('submit',e=>{
   }else if(f.id==='rent'){
     const h=w.homes[detail]
     if(!h||!Number.isInteger(d.rent)||d.rent<0||d.rent>20)return toast('Alquiler inválido (0–20).')
+    if(d.rent>h.rent){
+      notePlayerAction(w,'rent','subieron el alquiler')
+      for(const id of h.occupants){
+        const r=w.people[id]
+        if(r&&id!==h.owner&&!r.dead&&r.age>=18)r.mood=Math.max(0,r.mood-8)
+      }
+    }
     h.rent=d.rent;toast('Alquiler actualizado');render()
   }
   worldRev++;save();hud()
@@ -933,7 +953,7 @@ document.addEventListener('change',e=>{
       const incoming=data?.world
       if(incoming?.version!==5||!Array.isArray(incoming.people)||!incoming.people.length||incoming.people.length>300||
          !Array.isArray(incoming.homes)||!incoming.homes.length||!Array.isArray(incoming.shops)||!Number.isFinite(incoming.time))throw Error('Formato inválido')
-      updateTown(incoming);prepare(incoming);initVida(incoming);forgetPlans(incoming);disconnect();stopFollow()
+      updateTown(incoming);prepare(incoming);initVida(incoming);initRealismo(incoming);forgetPlans(incoming);disconnect();stopFollow()
       w=incoming
       if(data.options&&typeof data.options==='object'){
         for(const k of ['names','night','cloud','pins','away','bubbles','snow','winter','sound']){
@@ -1027,12 +1047,14 @@ function handle(act,id,param){
   }
   else if(act==='stoke'){
     const used=stock(w,4)
-    if(used)news(w,4,'Repartimos '+used+' cargas extra de leña entre las casas.',null,'winter')
+    if(used){notePlayerAction(w,'wood','repartieron leña extra por las casas');news(w,4,'Repartimos '+used+' cargas extra de leña entre las casas.',null,'winter')}
     toast(used?'Se repartieron '+used+' cargas de leña.':w.wood?'Las casas ya tienen suficiente leña.':'No queda madera disponible.')
     render()
   }
   else if(act==='soup'){
-    toast(soup(w,news)?'¡La sopa está servida!':'No hay raciones suficientes para todos.')
+    const ok=soup(w,news)
+    if(ok)notePlayerAction(w,'soup','sirvieron sopa caliente en la plaza')
+    toast(ok?'¡La sopa está servida!':'No hay raciones suficientes para todos.')
     render()
   }
   else if(act==='toggleShop'){if(!s)return true;s.opened=!s.opened;render()}
@@ -1042,7 +1064,11 @@ function handle(act,id,param){
     if(owner?.coins>=20){s.cash+=20;owner.coins-=20;render()}
     else toast('El dueño no dispone de 20 monedas.')
   }
-  else if(act==='fire'){if(!s)return true;s.staff=s.staff.filter(i=>i!==id);render()}
+  else if(act==='fire'){
+    if(!s)return true
+    if(s.staff.includes(id)&&w.people[id])addGrudge(w.people[id],s.owner,'Me despidieron de la tienda.',12)
+    s.staff=s.staff.filter(i=>i!==id);render()
+  }
   else if(act==='murder')open('danger')
   else if(act==='rob'||act==='simulate'){
     const crime=incident(w,act==='rob'?'Robo':'Asesinato')
@@ -1053,9 +1079,9 @@ function handle(act,id,param){
   else if(act==='accuse'){if(!c)return true;judge(w,c,id);render();toast(c.status==='Abierto'?'Absuelto · El caso sigue abierto':'Caso cerrado')}
   else if(['rain','gift','crisis'].includes(act)){
     let msg
-    if(act==='rain'){w.drought=w.drought>w.time?0:w.time+1440;msg=w.drought?'Comienza la sequía. Las cosechas disminuyen.':'Vuelve la lluvia.'}
-    if(act==='gift'){w.food+=100;msg='Llegan 100 raciones a la villa.'}
-    if(act==='crisis'){w.gold=Math.floor(w.gold*.8);msg='Crisis fiscal. El tesoro pierde un 20 %.'}
+    if(act==='rain'){w.drought=w.drought>w.time?0:w.time+1440;msg=w.drought?'Comienza la sequía. Las cosechas disminuyen.':'Vuelve la lluvia.';if(w.drought)notePlayerAction(w,'crisis','llegaron tiempos difíciles de repente')}
+    if(act==='gift'){w.food+=100;msg='Llegan 100 raciones a la villa.';notePlayerAction(w,'gift','llegaron 100 raciones inesperadas')}
+    if(act==='crisis'){w.gold=Math.floor(w.gold*.8);msg='Crisis fiscal. El tesoro pierde un 20 %.';notePlayerAction(w,'crisis','llegaron tiempos difíciles de repente')}
     news(w,act==='gift'?3:2,msg,null,'economy');toast(msg);render()
   }
   else return false

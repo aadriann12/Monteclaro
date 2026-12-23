@@ -1,5 +1,6 @@
 import {indoor} from './navidad.js'
 import {hearth,heated} from './invierno.js'
+import {weather} from './realismo.js'
 import {barrios,barrio} from './calles.js'
 import {isOpen} from './sociedad.js'
 import {clock,policies} from './mundo.js'
@@ -15,14 +16,14 @@ export function rooms(w){
 export function present(w,{home:h,shop:s}){
   return w.people.filter(p=>{
     if(p.dead||p.jail>w.time||p.route.length)return false
-    if(h)return h.id===p.address&&p.node===h.node&&(p.bed==='asleep'||p.action===2||p.age<18)
+    if(h)return (h.id===p.address&&p.node===h.node&&(p.bed==='asleep'||p.action===2||p.age<18))||(!p.bed&&p.careFor!=null&&h.occupants.includes(p.careFor)&&p.node===h.node)
     if(p.bed)return false
     if(s)return p.node===s.node&&(p.shop===s.id||p.action===0&&(s.owner===p.id||s.staff.includes(p.id)))
     return p.action===3&&Math.hypot(p.x-794,p.y-348)<58
   })
 }
 // Coordenadas de la escena en píxeles de la ilustración original.
-function paint(canvas,r,night,winter=true){
+function paint(canvas,r,night,winter=true,wxId='clear'){
   const c=canvas.getContext('2d')
   const box=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(x,y,w,h)}
   const dark='#402837',wood='#864435',oak='#bf7143',sun='#f6b95e',milk='#ffedb9'
@@ -67,6 +68,11 @@ function paint(canvas,r,night,winter=true){
     for(let j=5;j<w-6;j+=2){
       const n=6+Math.round(4*Math.sin(j/5))
       box(x+j,y+33-n,2,n,night?'#9eb1df':'#f1ffff')
+    }
+    if(wxId==='snow'||wxId==='blizzard'){
+      for(let k=0;k<8;k++)box(x+6+(k*9)%42,y+6+(k*7)%24,2,2,'#ffffff')
+    }else if(wxId==='rain'){
+      for(let k=0;k<10;k++)box(x+6+(k*7)%44,y+6+(k*9)%24,1,4,'#b9dcff')
     }
     box(x+w/2-1,y,2,37,wood);box(x+1,y+18,w-2,2,wood)
     box(x-3,y+36,w+6,3,dark);box(x-2,y+36,w+4,1,sun)
@@ -193,14 +199,32 @@ export function refreshRoom(w,icons,force=false,winter=true){
   current=rooms(w).find(r=>r.link===current.link)
   if(!current){el.close();return}
   const group=present(w,current)
-  const key=[w.time,winter,current.note,group.map(p=>p.id)].join('/')
+  const wxId=weather(w,winter).id
+  const key=[w.time,winter,wxId,current.note,group.map(p=>p.id)].join('/')
   if(last===key&&!force)return
   last=key
   el.querySelector('small').textContent=current.note+' · '+clock(w.time)
-  paint(el.querySelector('canvas'),current,w.time%1440<360||w.time%1440>=1200,winter)
+  paint(el.querySelector('canvas'),current,w.time%1440<360||w.time%1440>=1200,winter,wxId)
   const obj=objects(w,current)[object]
   el.querySelector('p').textContent=obj?obj[2]+' · '+obj[3]:'Toca los símbolos + para examinar los objetos.'
-  el.querySelector('.guests').innerHTML=group.slice(0,8).map((p,j)=>'<button title="'+esc(name(p))+'" aria-label="Ver a '+esc(p.name)+'" data-action="person:'+p.id+'" style="left:'+(50+(j%4-(Math.min(group.length,4)-1)/2)*13)+'%;bottom:'+(j<4?18:3)+'%"><i data-face="'+p.avatar+'"></i></button>').join('')
+  const minute=((w.time%1440)+1440)%1440
+  const spot=(p,j)=>{
+    if(current.home){
+      if(p.bed==='asleep')return [78+(j%3)*4,38,'Durmiendo']
+      if(p.cold>=35||p.sickUntil>w.time)return [61+(j%3)*4,34,p.sickUntil>w.time?'Resfriado · Junto al fuego':'Junto al fuego']
+      if(p.action===1||(minute>=1180&&minute<=1320))return [41+(j%4)*5,34,'En la mesa']
+      return [28+(j%4)*14,16,'En casa']
+    }
+    if(current.shop){
+      const worker=current.shop.owner===p.id||current.shop.staff.includes(p.id)
+      return [worker?42+(j%3)*9:30+(j%4)*14,worker?48:16,worker?'Atendiendo':'De compras']
+    }
+    return p.id===w.mayor?[50,48,'Presidencia']:[30+(j%4)*14,16,'En la sala']
+  }
+  el.querySelector('.guests').innerHTML=group.slice(0,8).map((p,j)=>{
+    const [gx,gy,role]=spot(p,j)
+    return '<button title="'+esc(name(p)+' · '+role)+'" aria-label="Ver a '+esc(p.name)+'" data-action="person:'+p.id+'" style="left:'+gx+'%;bottom:'+gy+'%"><i data-face="'+p.avatar+'"></i></button>'
+  }).join('')
   el.querySelector('footer div').innerHTML=group.map(p=>'<button data-action="person:'+p.id+'">'+esc(p.name)+(p.bed?' · Zzz':'')+'</button>').join('')||'Ahora no hay nadie aquí.'
   icons(el)
 }

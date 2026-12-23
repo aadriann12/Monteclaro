@@ -2,6 +2,8 @@ import {sign} from './relieve.js'
 import {plots,facade} from './parcelas.js'
 import {lamps,panorama,vegaOverlay} from './paisaje.js'
 import {landscape,lights,flakes,scarf} from './navidad.js'
+import {temperature} from './invierno.js'
+import {weather} from './realismo.js'
 import {mind} from './mente.js'
 import {barrios,barrio,points,mapWidth,mapHeight} from './calles.js'
 const clamp=(v,l,h)=>Math.max(l,Math.min(v,h))
@@ -9,6 +11,7 @@ const canvas=document.querySelector('#view'),ctx=canvas.getContext('2d',{alpha:f
 const mini=document.querySelector('#mini'),mc=mini.getContext('2d')
 const placeEl=document.querySelector('#place')
 let lastPlace='',lastOverview=null,miniBg=null,miniKey=null
+const tracks=[],lastTrack=new Map(),pulses=[],pulseCooldown=new Map()
 const lampGlow=(()=>{
   const s=document.createElement('canvas');s.width=s.height=64
   const gc=s.getContext('2d'),g=gc.createRadialGradient(32,32,0,32,32,32)
@@ -81,10 +84,10 @@ function tag(x,y,text,focus=false,icon=-1) {
     ctx.fillText(text,x,y-7)
   }
 }
-function ambience(t,z) {
-  // Moving highlights on the water and smoke rising from the foundries.
+function ambience(t,z,world,winter) {
+  // Brillos en el agua (río y laguna).
   ctx.fillStyle='#cef7ff'
-  for(const [x,y,r] of [[1390,655,42],[1344,793,47],[1351,371,22],[1284,118,30]]) {
+  for(const [x,y,r] of [[1390,655,42],[1344,793,47],[1351,371,22],[1284,118,30],[2330,365,34]]) {
     for(let i=0;i<6;i++) {
       const ph=t*.003+i*3.23+x
       const [a,b]=screen(x+Math.sin(ph*.18)*r,y+Math.cos(i+x)*r*.36)
@@ -92,13 +95,45 @@ function ambience(t,z) {
       ctx.fillRect(Math.floor(a),Math.floor(b),z*(1+i%3),z*.7)
     }
   }
-  for(const [x,y] of [[410,186],[1195,181],[268,399],[1216,594]]) {
+  // Humo de chimenea solo en hogares con calefacción y comercios con fuego abiertos.
+  const chimneys=[]
+  if(world?.homes){
+    for(const h of world.homes)if(h.occupants.length&&h.heat>0){
+      const [fx,fy]=facade(h)
+      chimneys.push([fx+6,fy-38])
+    }
+  }
+  if(world?.shops){
+    for(const s of world.shops)if(s.opened&&(s.goods||s.product==='Pan')){
+      const [fx,fy]=facade(s)
+      chimneys.push([fx+8,fy-36])
+    }
+  }
+  for(const [x,y] of chimneys) {
     for(let i=0;i<4;i++) {
       const f=(t/2400+i/4)%1
       const [a,b]=screen(x+f*f*17,y-f*25)
       ctx.globalAlpha=.46*(1-f)
       ctx.fillStyle='#fff9e6'
       ctx.beginPath();ctx.arc(a,b,z*(2+4*f),0,Math.PI*2);ctx.fill()
+    }
+  }
+  // Pájaros diurnos planeando por el valle
+  const minute=((world?.time||600)%1440+1440)%1440
+  if(minute>=390&&minute<=1140){
+    ctx.strokeStyle='#223046'
+    ctx.lineWidth=Math.max(1.2,1.6*z)
+    ctx.globalAlpha=.65
+    for(let i=0;i<3;i++){
+      const bx=((t*(.018+i*.004)+i*740)%(mapWidth+200))-100
+      const by=145+i*72+Math.sin(t*.0012+i*2.1)*18
+      const [u,v]=screen(bx,by)
+      if(u<-20||u>width+20||v<-20||v>height+20)continue
+      const flap=Math.sin(t*.011+i*2.4)*4*z
+      ctx.beginPath()
+      ctx.moveTo(u-6*z,v-flap);ctx.quadraticCurveTo(u-2*z,v-3*z,u,v)
+      ctx.quadraticCurveTo(u+2*z,v-3*z,u+6*z,v-flap)
+      ctx.stroke()
     }
   }
   ctx.globalAlpha=1
@@ -189,7 +224,20 @@ export function draw(world,phase,options,t) {
   ctx.fillRect(0,0,width,height)
   ctx.imageSmoothingEnabled=true
   ctx.drawImage(ground,-left*z,-top*z,mapWidth*z,mapHeight*z)
-  if(!reduce) ambience(t,z)
+  if(!reduce) ambience(t,z,world,winter)
+  // Huellas suaves en la nieve
+  if(winter&&!reduce){
+    for(let i=tracks.length-1;i>=0;i--)if(t-tracks[i].t>8000)tracks.splice(i,1)
+    ctx.fillStyle='rgba(78,101,152,.35)'
+    for(const tr of tracks){
+      const age=(t-tr.t)/8000
+      const [tx,ty]=screen(tr.x,tr.y)
+      if(tx<-10||tx>width+10||ty<-10||ty>height+10)continue
+      ctx.globalAlpha=(1-age)*.42
+      ctx.beginPath();ctx.ellipse(tx,ty,2.6*z,1.3*z,0,0,Math.PI*2);ctx.fill()
+    }
+    ctx.globalAlpha=1
+  }
   ctx.imageSmoothingEnabled=true
   for(const q of [...world.projects,world.current].filter(Boolean)){
     const [a,b,size]=plots[q.site], [x,y]=screen(a,b)
@@ -236,7 +284,18 @@ export function draw(world,phase,options,t) {
   }
   const drawn=[]
   visible.sort((a,b)=>a.y-b.y)
+  const temp=temperature(world.time),wx=weather(world,winter)
+  const time=world.time%1440
+  const darkness=options.night?clamp(Math.max((465-time)/155,(time-1030)/150),0,1):0
   for(const {p,x,y} of visible) {
+    if(winter&&!reduce&&p.route.length){
+      const prev=lastTrack.get(p.id)
+      if(!prev||Math.hypot(x-prev.x,y-prev.y)>=13){
+        lastTrack.set(p.id,{x,y})
+        tracks.push({x,y,t})
+        if(tracks.length>140)tracks.shift()
+      }
+    }
     let [u,v]=screen(x,y)
     // Spread out people waiting at a single doorway.
     for(let i=0;i<5;i++){
@@ -244,6 +303,7 @@ export function draw(world,phase,options,t) {
       if(!other)break
       u=other.u+size*.57
     }
+    if(p.cold>=55&&!reduce)u+=Math.sin(t*.045+p.id)*.7
     const bob=p.route.length && !reduce ? Math.abs(Math.sin(.25*(p.walking+phase*p.pace)))*size*.082:0
     const s=p.age<18?size*.78:size
     const focus=c.selected===p.id||p.id===c.follow||pointer===p.id
@@ -254,8 +314,70 @@ export function draw(world,phase,options,t) {
     if(focus) {ctx.strokeStyle='#faaf2f';ctx.lineWidth=2;ctx.stroke()}
     sprite(sprites,p.avatar,u,v+1-bob,Math.round(s*.92),Math.round(s))
     if(winter)scarf(ctx,p,u,v+1-bob,s)
+    // Vaho al respirar bajo 0 °C
+    if(temp<=0&&!reduce&&!overview){
+      const breath=((t/1600)+p.id*.37)%1
+      if(breath<.65){
+        ctx.globalAlpha=(.65-breath)*.65
+        ctx.fillStyle='#f4fbff'
+        ctx.beginPath();ctx.arc(u+4*z+breath*5*z,v-s*.62-breath*8*z,Math.max(1.2,2.2*z),0,Math.PI*2);ctx.fill()
+        ctx.globalAlpha=1
+      }
+    }
+    // Objetos en mano y micro-gestos de actividad
+    if(s>=22){
+      if(p.firewood||p.trip?.id===1){
+        ctx.fillStyle='#7c4b27';ctx.fillRect(u+s*.16,v-s*.38-bob,s*.24,s*.11)
+        ctx.fillStyle='#c48952';ctx.fillRect(u+s*.18,v-s*.35-bob,s*.2,s*.04)
+      }else if(p.trip?.id===0){
+        ctx.strokeStyle='#7b5230';ctx.lineWidth=Math.max(1.2,1.6*z)
+        ctx.beginPath();ctx.moveTo(u+s*.12,v-s*.25-bob);ctx.lineTo(u+s*.42,v-s*.72-bob);ctx.stroke()
+      }else if(p.action===1){
+        ctx.fillStyle='#e29b45';ctx.beginPath();ctx.ellipse(u+s*.18,v-s*.34-bob,s*.13,s*.08,0,0,Math.PI*2);ctx.fill()
+      }
+      if(p.trip?.id===4||(p.job===7&&p.action===0)){
+        ctx.font='900 '+Math.round(Math.max(11,s*.32))+'px Nunito'
+        ctx.fillStyle='#ffdf8a';ctx.textAlign='center'
+        ctx.fillText('♪',u+s*.28,v-s*.86-((t*.015+p.id*4)%10))
+      }
+      if(p.sickUntil>world.time){
+        ctx.fillStyle='#85dfff';ctx.strokeStyle='#152436';ctx.lineWidth=1.5
+        ctx.beginPath();ctx.arc(u-s*.28,v-s*.68-bob,Math.max(3,s*.1),0,Math.PI*2);ctx.fill();ctx.stroke()
+      }
+    }
+    if(darkness>.25&&p.route.length){
+      ctx.globalAlpha=darkness*.85
+      ctx.drawImage(lampGlow,u+s*.28-9*z,v-s*.32-9*z,18*z,18*z)
+      ctx.globalAlpha=1
+    }
     targets.push({x:u,y:v-s*.46,r:Math.max(12,s*.46),id:p.id})
-    drawn.push({u,v,p,focus})
+    drawn.push({u,v,p,focus,x,y})
+  }
+  // Micro-reacciones al cruzarse en la calle
+  if(!overview&&!reduce){
+    for(let i=0;i<drawn.length;i++)for(let j=i+1;j<drawn.length;j++){
+      const a=drawn[i],b=drawn[j]
+      if(Math.hypot(a.x-b.x,a.y-b.y)>34)continue
+      const k=a.p.id+'-'+b.p.id
+      if(t-(pulseCooldown.get(k)||-99999)<18000)continue
+      let glyph=''
+      if(a.p.partner===b.p.id||a.p.courting===b.p.id)glyph='♥'
+      else if(a.p.grudges?.[b.p.id]||b.p.grudges?.[a.p.id]||a.p.rival===b.p.id||b.p.rival===a.p.id)glyph='💢'
+      else if((a.p.friends[b.p.id]||0)>=30)glyph='👋'
+      if(!glyph)continue
+      pulseCooldown.set(k,t)
+      pulses.push({x:(a.x+b.x)/2,y:(a.y+b.y)/2-24,glyph,t})
+      if(pulses.length>12)pulses.shift()
+    }
+    for(let i=pulses.length-1;i>=0;i--){
+      const pu=pulses[i],age=(t-pu.t)/1800
+      if(age>=1){pulses.splice(i,1);continue}
+      const [px,py]=screen(pu.x,pu.y-age*16)
+      ctx.globalAlpha=1-age
+      ctx.font='14px Nunito';ctx.textAlign='center'
+      ctx.fillText(pu.glyph,px,py)
+    }
+    ctx.globalAlpha=1
   }
   const v=world.visitor
   if(v&&v.x>=left-26&&v.y>=top-12&&v.x<left+width/z+26&&v.y<top+height/z+48){
@@ -277,9 +399,7 @@ export function draw(world,phase,options,t) {
     if(!overview)tag(vu,vv-size-10,'★ '+v.name.split(' ')[0],true)
     targets.push({x:vu,y:vv-size*.46,r:Math.max(14,size*.5),action:'visitor'})
   }
-  const time=world.time%1440
   if(options.night){
-    const darkness=clamp(Math.max((465-time)/155,(time-1030)/150),0,1)
     if(darkness){
       ctx.fillStyle='rgba(20,25,81,'+darkness*.49+')'
       ctx.fillRect(0,0,width,height)
@@ -292,8 +412,32 @@ export function draw(world,phase,options,t) {
         const [u,v]=screen(x,y-48)
         ctx.drawImage(lampGlow,u-26*z,v-26*z,52*z,52*z)
       }
+      // Ventanas encendidas solo en casas donde queda alguien despierto
+      for(const h of world.homes){
+        if(!h.occupants.some(id=>world.people[id]&&!world.people[id].dead&&world.people[id].bed!=='asleep'))continue
+        const [u,v]=screen(...facade(h))
+        ctx.drawImage(lampGlow,u-14*z,v-34*z,28*z,28*z)
+      }
       ctx.globalAlpha=1
     }
+  }
+  if(wx.id==='mist'){
+    ctx.fillStyle='rgba(220,240,255,.14)'
+    for(let i=0;i<3;i++){
+      const mx=1260+((t*.012+i*320)%1200)
+      const [u,v]=screen(mx,220+i*240)
+      ctx.beginPath();ctx.ellipse(u,v,210*z,48*z,0,0,Math.PI*2);ctx.fill()
+    }
+  }
+  if(wx.id==='rain'&&!winter&&!reduce){
+    ctx.strokeStyle='rgba(175,215,255,.45)';ctx.lineWidth=1.2
+    ctx.beginPath()
+    for(let i=0;i<85;i++){
+      const rx=((i*97.3+t*.22)%width+width)%width
+      const ry=((i*131.7+t*.55)%height+height)%height
+      ctx.moveTo(rx,ry);ctx.lineTo(rx-4,ry+11)
+    }
+    ctx.stroke()
   }
   if(winter)lights(ctx,screen,z,reduce?0:t,options.night&&(time<435||time>=1060))
   if(winter&&options.snow&&!reduce)flakes(ctx,t,width,height,world.time)

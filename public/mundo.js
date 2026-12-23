@@ -1,5 +1,6 @@
 import {initVega,excursion,finishTrip,tripStatus} from './vega.js'
 import {initVida,vidaTick,walkVisitor,boardBoost,advanceBoard,gainXp,rankOf,childStep,festival} from './vida.js'
+import {initRealismo,realismoTick,socialExchange,deliverCare,weather} from './realismo.js'
 import {prepare,winterMinute,needWarmth,storm,soup} from './invierno.js'
 import {mind} from './mente.js'
 import {resting,syncMadrid} from './reloj.js'
@@ -82,6 +83,7 @@ export function newWorld(seed=5102,minute=590) {
   encounter(w)
   initVega(w)
   initVida(w)
+  initRealismo(w)
   return w
 }
 export function createCitizen(w,{area=1,addr,name,last,avatar,job,trait,age,coins,goal,honesty,temper,party,story,secret}={}){
@@ -138,8 +140,10 @@ function decide(w,p) {
   const emotion=mind(w,p)
   const minute=w.time%1440
   const lunch=minute>=840&&minute<930,dinner=minute>=1230&&minute<1320
+  let careDest=null
   // Emergency needs and impossible actions override model suggestions.
   if(p.full<=22 && w.food) a=1
+  else if(p.sickUntil>w.time) a=2
   else if(p.energy<=18||needWarmth(p)) a=2
   else if(p.job===2&&w.wood<24&&p.energy>=35)a=0
   else if((lunch||dinner)&&p.full<60&&w.food)a=1
@@ -153,9 +157,15 @@ function decide(w,p) {
     else if(w.current && (p.job===5 || rand(w)<.045)) a=4
     else a=pick(w,[0,0,0,3,5,p.mood<65?3:5])
   }
+  if(p.energy>=40&&p.full>=40&&!(p.sickUntil>w.time)&&!needWarmth(p)&&emotion.fear<=48&&!joining){
+    const sick=[p.partner,...Object.keys(p.friends).filter(id=>p.friends[id]>=45).map(Number)]
+      .map(id=>w.people[id]).find(q=>q&&!q.dead&&q.sickUntil>w.time&&!q.bed&&q.node===q.home)
+    if(sick){p.careFor=sick.id;a=3;careDest=sick.home}
+    else delete p.careFor
+  }else delete p.careFor
   if(a===4 && !w.current || a===1 && !w.food) a=0
-  if(a===2&&p.energy>=80&&emotion.fear<=48&&!needWarmth(p))a=5
-  if(a===5&&storm(w.time)&&p.cold>=35)a=2
+  if(a===2&&p.energy>=80&&emotion.fear<=48&&!needWarmth(p)&&!(p.sickUntil>w.time))a=5
+  if(a===5&&((storm(w.time)&&p.cold>=35)||(weather(w).bad&&p.cold>=25)))a=2
   p.source=a===proposal?p.model:null
   if(p.source){
     if(joining)delete p.meet
@@ -180,13 +190,19 @@ function decide(w,p) {
       if(distance(p.node,meeting)<155) dest=meeting
     }
   }
-  dest=destination(w,p,a,dest)
-  if(a===3&&!joining&&emotion.need===3){
+  dest=careDest??destination(w,p,a,dest)
+  if(a===3&&careDest==null&&!joining&&emotion.need===3){
     const friend=w.people[p.partner]??w.people.find(q=>q!==p&&awake(w,q)&&!q.route.length)
     if(friend&&awake(w,friend))dest=friend.route.at(-1)??friend.node
   }
+  if(a===5&&p.together!=null){
+    const buddy=w.people[p.together]
+    if(buddy&&awake(w,buddy)&&buddy.action===5&&buddy.route.length&&Math.hypot(p.x-buddy.x,p.y-buddy.y)<120){
+      dest=buddy.route.at(-1)
+    }else delete p.together
+  }else if(a!==5)delete p.together
   p.route=path(p.node,dest)
-  p.wait=joining&&a===3?5:a===2?45:a===5?1:a===3?3:a===1?12:20+Math.floor(rand(w)*20)
+  p.wait=joining&&a===3?5:careDest!=null?6:a===2?45:a===5?1:a===3?3:a===1?12:20+Math.floor(rand(w)*20)
 }
 function eat(w,p,onRoad=false) {
   const subsidy=w.policy===0&&w.gold>0
@@ -211,6 +227,7 @@ function bond(w,p) {
   const meal=p.action===1&&other.action===1&&w.food>0&&!other.served
   if(meal) {eat(w,other);other.served=true}
   chat(w,p,other)
+  socialExchange(w,p,other)
   const changed=rand(w)<.32 && p.party!==other.party
   if(changed) {
     p.party=other.party
@@ -232,6 +249,11 @@ function bond(w,p) {
 }
 function finish(w,p) {
   if(p.trip){finishTrip(w,p);decide(w,p);return}
+  if(p.careFor!=null){
+    const sick=w.people[p.careFor]
+    if(sick&&!sick.dead&&sick.sickUntil>w.time&&p.node===sick.home){deliverCare(w,p,sick);decide(w,p);return}
+    delete p.careFor
+  }
   const name=p.name
   switch(p.action) {
     case 0:{
@@ -344,7 +366,7 @@ function sleepRoutine(w,p,instant=false){
     delete p.trip
     p.bed='return'
     p.plan=p.source=p.shop=null;p.idea='';p.served=false
-    delete p.meet;delete p.agenda
+    delete p.meet;delete p.agenda;delete p.careFor;delete p.together
     w.dialogues=w.dialogues?.filter(d=>d.a!==p.id&&d.b!==p.id)
     p.action=2;p.wait=0
     const [x,y]=points[p.node]
@@ -396,6 +418,7 @@ export function tick(w,visible=false) {
   societyTick(w,parent=>createCitizen(w,{addr:parent.address,area:barrio(parent.x)}))
   winterMinute(w,news)
   vidaTick(w,jobs)
+  realismoTick(w)
   if(minute===1230&&w.food>=population(w)*3)soup(w,news)
   if(minute===1350)log(w,15,'Son las 22:30. Los vecinos empiezan a volver a casa.')
   if(minute===360)log(w,1,'Son las 06:00. Los primeros vecinos se despiertan.')
@@ -440,6 +463,7 @@ export function tick(w,visible=false) {
 export function updateTown(w){
   initVega(w)
   initVida(w)
+  initRealismo(w)
   for(const entry of [...w.events,...w.news]){
     entry.text=entry.text.replace(/^Abre el mercado de [A-Z][a-z]+\./,'Abre el mercado de Monteclaro.').replace(/^Amanece en [A-Z][a-z]+\./,'Amanece en Monteclaro.')
   }
