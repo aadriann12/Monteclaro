@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#202235">
+  <meta name="description" content="Sigue a los habitantes de Monteclaro. Trabajan, hacen amistades, eligen su gobierno y construyen su ciudad.">
+  <title>Monteclaro</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23f6b83b' d='M1 4L16 0L31 4V20L16 32L1 20Z'/%3E%3Cpath fill='%232d4896' d='M4 6L16 3L28 6V19L16 28L4 19Z'/%3E%3Cpath fill='%23ffcb46' d='M8 11H12V15H14V9H18V15H20V11H24V22H8Z'/%3E%3C/svg%3E">
+  <link rel="preload" href="/assets/villa.webp" as="image">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <canvas id="view" aria-label="Mapa interactivo de Monteclaro. Arrastra para explorar y toca a un vecino para conocerlo." tabindex="0"></canvas>
+    <div id="loading"><i data-icon="0"></i><b>Monteclaro</b><span>Encendiendo las luces de Navidad…</span></div>
+    <div class="top">
+      <button class="panel brand" data-action="map" title="Explorar los barrios">
+        <i data-icon="0"></i><span><b>Monteclaro</b><span class="place"><svg viewBox="0 0 24 24"><path d="M19 10C19 15 12 22 12 22S5 15 5 10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2"/></svg><span id="place">Plaza Mayor</span></span></span>
+        <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <section class="panel timebar" aria-label="Hora peninsular española y velocidad al caminar">
+        <i id="sky" data-icon="1"></i><span class="daytime"><b id="day">Madrid</b><span id="clock">--:--</span></span>
+        <div class="bar"></div>
+        <button id="pause" data-action="pause" title="Pausar (espacio)" aria-label="Pausar"><span></span></button>
+        <button data-speed="1" title="Velocidad al caminar · 1×" class="selected">1×</button><button data-speed="2" title="Velocidad al caminar · 2×">2×</button><button data-speed="4" title="Velocidad al caminar · 4×">4×</button>
+      </section>
+      <div class="topright">
+        <section class="panel counters">
+          <button data-action="people" title="Habitantes"><i data-face="1"></i><b id="pop">12</b></button>
+          <button data-action="economy" title="Monedas"><i data-icon="2"></i><b id="gold"></b></button>
+          <button data-action="economy" title="Raciones"><i data-icon="3"></i><b id="food"></b></button>
+          <button data-action="economy" title="Madera"><i data-icon="4"></i><b id="wood"></b></button>
+        </section>
+        <button data-action="settings" class="panel settings" title="Ajustes" aria-label="Ajustes"><i data-icon="14"></i></button>
+      </div>
+    </div>
+    <div class="extra">
+      <button class="panel" data-action="winter" id="frost" aria-label="Invierno" title="Navidad y frío"><span>❄</span><strong id="degrees"></strong></button>
+      <button class="panel" data-action="create" title="Añadir habitante"><i data-face="0"></i><b>+ Vecino</b></button>
+      <button class="panel" data-action="rooms" aria-label="Interiores" title="Interiores"><i data-icon="11"></i><b>Interiores</b></button>
+      <button class="panel" data-action="stores" title="Tiendas"><i data-icon="9"></i><b>Tiendas</b></button>
+      <button class="panel" data-action="law" title="Justicia"><i data-icon="0"></i><b>Justicia</b></button>
+      <button class="panel" data-action="paper" title="Diario"><i data-icon="12"></i><b>Diario</b></button>
+      <button class="panel" data-action="manage" title="Editar la villa"><i data-icon="13"></i><b>Editar</b></button>
+      <button class="panel" data-action="switchVilla" id="switchVilla" title="Villa común" aria-label="Villa común"><i data-icon="8"></i><b>Villa común</b></button>
+    </div>
+    <section class="panel feed">
+      <header><button data-action="events"><i data-icon="10"></i>Actividad <span id="live"><em></em><span>En vivo</span></span></button>
+      <button data-action="toggleLog" aria-label="Contraer actividad" title="Contraer actividad"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></header>
+      <div id="recent"></div>
+    </section>
+    <nav class="panel dock">
+      <button data-action="map"><i data-icon="8"></i>Mapa</button>
+      <button data-action="people"><div class="pair"><i data-face="0"></i><i data-face="1"></i></div>Habitantes</button>
+      <button data-action="politics"><i data-icon="6"></i>Gobierno</button>
+      <button data-action="works"><i data-icon="7"></i>Obras</button>
+      <button data-action="economy"><i data-icon="9"></i>Economía</button>
+    </nav>
+    <aside class="tools">
+      <section class="panel zoom">
+        <button data-action="plus" aria-label="Acercar" title="Acercar (+)"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+        <button data-action="minus" aria-label="Alejar" title="Alejar (-)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+        <button data-action="center" aria-label="Centrar mapa" title="Volver a la plaza"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/><path d="M9 12h6m-3-3v6"/></svg></button>
+      </section>
+      <div class="panel mini"><canvas id="mini" aria-label="Minimapa. Pulsa para moverte." width="360" height="240"></canvas></div>
+    </aside>
+    <div id="caption" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <button class="panel" id="following" data-action="unfollow" hidden></button>
+    <section id="drawer" class="panel" aria-label="Detalles de la ciudad" hidden>
+      <header><h2 id="heading"></h2><button data-action="close" title="Cerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header>
+      <div id="content"></div>
+    </section>
+  </main>
+    <dialog id="room" class="panel" aria-labelledby="roomTitle"></dialog>
+</body>
+</html>

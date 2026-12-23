@@ -1,0 +1,349 @@
+import {landscape,lights,flakes,scarf,roof} from './navidad.js'
+import {mind} from './mente.js'
+import {barrios,barrio,points} from './calles.js'
+import {sites} from './mundo.js'
+const clamp=(v,l,h)=>Math.max(l,Math.min(v,h))
+const canvas=document.querySelector('#view'),ctx=canvas.getContext('2d',{alpha:false})
+const mini=document.querySelector('#mini'),mc=mini.getContext('2d')
+const [map,sprites,objects,buildings]=['villa','vecinos','objetos','obras'].map(name=>{
+  const img = new Image()
+  img.src='/assets/'+name+'.webp'
+  return img
+})
+export const ready=Promise.all([map,sprites,objects,buildings].map(img=>img.decode()))
+const base=()=>Math.max(.82,Math.max(innerWidth/1480,innerHeight/925))
+let width=0,height=0,ratio=1,left,top,labels=[],targets=[],pointer,down=false
+export const camera={x:793,y:514,z:base(),follow:null,selected:null}
+const minZoom=()=>Math.min(width/1586,height/992)
+export function go(x=793,y=514,z=base()){
+  Object.assign(camera,{x,y,z,follow:null})
+  constrain()
+}
+function constrain(){
+  const c=camera
+  c.z=clamp(c.z,minZoom(),Math.max(5,base()*1.8))
+  const dx=Math.min(793,width/2/c.z),dy=Math.min(496,height/2/c.z)
+  c.x=clamp(c.x,dx,1586-dx)
+  c.y=clamp(c.y,dy,992-dy)
+  left=c.x-width/2/c.z
+  top=c.y-height/2/c.z
+}
+export function zoom(by,x=width/2,y=height/2) {
+  const x0=left+x/camera.z,y0=top+y/camera.z
+  camera.z*=by
+  constrain()
+  camera.x+=x0-left-x/camera.z
+  camera.y+=y0-top-y/camera.z
+  constrain()
+}
+function screen(x,y) {return [(x-left)*camera.z,(y-top)*camera.z]}
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
+function sprite(img,n,x,y,sx,sy){
+  const cols=img===buildings?3:4,rows=img===buildings?2:4
+  const w=img.naturalWidth/cols,h=img.naturalHeight/rows
+  ctx.drawImage(img,(n%cols)*w,Math.floor(n/cols)*h,w,h,Math.round(x-sx/2),Math.round(y-sy),sx,sy)
+}
+function tag(x,y,text,focus=false,icon=-1) {
+  ctx.font=(focus?'1000 15px':'900 13px')+' Nunito'
+  const w=icon>=0?32:Math.ceil(ctx.measureText(text).width)+19,h=icon>=0?29:23
+  x=Math.round(x);y=Math.round(y)
+  const l=x-w/2
+  if(!focus&&labels.some(([a,b,c])=>Math.abs(x-a)<(w+c)/2+12 && Math.abs(y-b)<42)) return
+  labels.push([x,y,w])
+  ctx.fillStyle=icon>=0?'#fff5d5':focus?'#ffda78':'#22243aee'
+  ctx.strokeStyle='#211d28';ctx.lineWidth=2
+  ctx.beginPath()
+  ctx.roundRect(l,y-h,w,h,7)
+  ctx.stroke();ctx.fill()
+  ctx.beginPath()
+  ctx.moveTo(x-5,y-1);ctx.lineTo(x,y+4);ctx.lineTo(x+5,y-1)
+  ctx.stroke();ctx.fill()
+  if(icon>=0) sprite(objects,icon,x,y-3,23,23)
+  else{
+    ctx.fillStyle=focus?'#2a2433':'#fff8e4'
+    ctx.textAlign='center'
+    ctx.fillText(text,x,y-7)
+  }
+}
+function ambience(t,z) {
+  // Moving highlights on the water and smoke rising from the foundries.
+  ctx.fillStyle='#cef7ff'
+  for(const [x,y,r] of [[1390,655,42],[1344,793,47],[1351,371,22],[1284,118,30]]) {
+    for(let i=0;i<6;i++) {
+      const ph=t*.003+i*3.23+x
+      const [a,b]=screen(x+Math.sin(ph*.18)*r,y+Math.cos(i+x)*r*.36)
+      ctx.globalAlpha=Math.max(0,Math.sin(ph))*.9
+      ctx.fillRect(Math.floor(a),Math.floor(b),z*(1+i%3),z*.7)
+    }
+  }
+  for(const [x,y] of [[410,186],[1195,181],[268,399],[1216,594]]) {
+    for(let i=0;i<4;i++) {
+      const f=(t/2400+i/4)%1
+      const [a,b]=screen(x+f*f*17,y-f*25)
+      ctx.globalAlpha=.46*(1-f)
+      ctx.fillStyle='#fff9e6'
+      ctx.beginPath();ctx.arc(a,b,z*(2+4*f),0,Math.PI*2);ctx.fill()
+    }
+  }
+  ctx.globalAlpha=1
+}
+
+function resize(){
+  width=innerWidth;height=innerHeight;ratio=Math.min(devicePixelRatio||1,2)
+  canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio)
+  ctx.setTransform(ratio,0,0,ratio,0,0)
+  constrain()
+}
+resize()
+addEventListener('resize',resize)
+function voices(world,drawn,size,t){
+  const limit=width<780?70:width<970?112:145
+  const people=drawn.filter(({u,v,p})=>!p.bed&&p.age>=18&&u>limit&&u<width-30&&v>size+(width>780?173:211)&&v<height-88)
+  if(!people.length)return
+  const focus=people.find(q=>q.focus)
+  let who=focus,line,label
+  const recent=world.talks.find(d=>world.time-d.time<2&&world.time>=d.time&&
+    people.some(q=>d.a===q.p.id)&&people.some(q=>d.b===q.p.id)&&
+    Math.hypot(world.people[d.a].x-world.people[d.b].x,world.people[d.a].y-world.people[d.b].y)<115)
+  if(!focus&&recent&&t%22000<11200){
+    const first=t%22000<5600
+    who=people.find(q=>q.p.id===(first?recent.a:recent.b))
+    line=first?recent.subject:recent.answer
+    label=who.p.name+' → '+world.people[first?recent.b:recent.a].name
+  }else{
+    if(!focus&&t%12500>8200)return
+    who??=people[Math.floor(t/12500)%Math.min(3,people.length)]
+    line=mind(world,who.p).thought
+    label=who.p.name+' piensa…'
+  }
+  if(!line)return
+  const max=Math.min(196,width-103),lines=['']
+  ctx.font='800 13px Nunito'
+  for(const word of line.split(' ')){
+    const trial=(lines.at(-1)+' '+word).trim()
+    if(ctx.measureText(trial).width<=max)lines[lines.length-1]=trial
+    else if(lines.length===3){lines[2]=lines[2]+'…';break}
+    else lines.push(word)
+  }
+  const w=Math.min(max,Math.max(...[label,...lines].map(l=>ctx.measureText(l).width)))+24,h=33+16*lines.length
+  const x=Math.round(clamp(who.u-w/2,limit-13,width-w-9)),y=Math.round(who.v-size-h-10)
+  const tip=clamp(who.u,x+13,x+w-13)
+  ctx.save()
+  ctx.strokeStyle='#342238';ctx.lineWidth=2.5
+  ctx.fillStyle=recent&&!focus?'#ffedb9':'#fff9e6'
+  ctx.beginPath();ctx.roundRect(x,y,w,h,11);ctx.fill();ctx.stroke()
+  ctx.beginPath();ctx.moveTo(tip-7,y+h-1);ctx.lineTo(tip,y+h+7);ctx.lineTo(tip+7,y+h-1);ctx.stroke();ctx.fill()
+  ctx.textAlign='left';ctx.fillStyle='#32243b'
+  lines.forEach((l,i)=>ctx.fillText(l,x+12,y+36+i*16,w-24))
+  ctx.font='1000 13px Nunito';ctx.fillStyle='#8c402c';ctx.fillText(label,x+12,y+19,w-24)
+  ctx.restore()
+  targets.push({x:x+w/2,y:y+h/2,box:[x,y,w,h],id:who.p.id})
+}
+export function draw(world,phase,options,t) {
+  const c=camera, z=c.z
+  const citizens=world.people.map(p=>{
+    if(p.bed==='asleep'&&world.homes[p.address]){
+      const {x,y}=world.homes[p.address]
+      return {p,x,y}
+    }
+    const dest=points[p.route[0]]
+    let x=p.x+p.side*.6, y=p.y+p.side*.6
+    if(dest){
+      const dx=dest[0]-p.x,dy=dest[1]-p.y
+      const step=phase*Math.min(1,p.pace/(Math.hypot(dx,dy)||1))
+      x+=dx*step;y+=dy*step
+    }
+    return {p,x,y}
+  })
+  if(c.follow!==null){
+    const target=citizens[c.follow]
+    c.x=target.x;c.y=target.y
+  }
+  constrain()
+  targets=[];labels=[]
+  ctx.fillStyle='#171d2d'
+  ctx.fillRect(0,0,width,height)
+  ctx.imageSmoothingEnabled=true
+  ctx.drawImage(landscape(map),-left*z,-top*z,1586*z,992*z)
+  if(!reduce) ambience(t,z)
+  ctx.imageSmoothingEnabled=true
+  for(const q of [...world.projects,world.current].filter(Boolean)){
+    const site=sites[q.site], [x,y]=screen(site.x,site.y)
+    sprite(buildings,q.end?q.type:5,x,y,115*z,110*z)
+    if(q.end)roof(ctx,x,y,z)
+    if(!q.end) {
+      ctx.fillStyle='#222437';ctx.fillRect(x-19*z,y,38*z,4*z)
+      ctx.fillStyle='#ffc058';ctx.fillRect(x-18*z,y+z,36*z*q.work/q.need,2*z)
+    }
+    targets.push({x,y:y-55*z,r:55*z,site:q.site})
+  }
+
+  const [firX,firY]=screen(791,451)
+  targets.push({x:firX,y:firY,box:[0,0,130*z,221*z],action:'winter'})
+  const overview=z<=minZoom()+.01
+  if(!overview){
+    for(const s of world.shops){
+      const [x,y]=screen(s.x,s.y)
+      targets.push({x,y,r:Math.min(65,64*z),action:'shop:'+s.id})
+      if(!options.pins)continue
+      const k=Math.round(y-41*z)
+      ctx.fillStyle='#242840';ctx.strokeStyle='#ffda78';ctx.lineWidth=2
+      ctx.beginPath();ctx.roundRect(x-16,k-16,32,31,9);ctx.fill();ctx.stroke()
+      sprite(objects,s.goods?7:s.product==='Pan'?3:9,x,k+12,25,25)
+      targets.push({x,y:k,r:17,action:'shop:'+s.id})
+    }
+    for(const h of world.homes){
+      const [x,y]=screen(h.x,h.y)
+      targets.push({x,y,r:49*z,action:'home:'+h.id})
+    }
+  }
+  if(!overview){
+    const [x,y]=screen(794,237)
+    targets.push({x,y,r:42*z,action:'inside:0'})
+  }
+  const min=Math.min(width,height)
+  const size=clamp(44*z,9,min<550?58:80)
+  const visible=citizens.filter(({x,y,p})=>!p.dead&&p.bed!=='asleep'&&!(p.jail>world.time)&&x>=left-26&&y>=top-12&&x<left+width/z+26&&y<top+height/z+48)
+  const drawn=[]
+  visible.sort((a,b)=>a.y-b.y)
+  for(const {p,x,y} of visible) {
+    let [u,v]=screen(x,y)
+    // Spread out people waiting at a single doorway.
+    for(let i=0;i<5;i++){
+      const other=drawn.find(q=>Math.abs(q.u-u)<size*.51&&Math.abs(q.v-v)<size*.46)
+      if(!other)break
+      u=other.u+size*.57
+    }
+    const bob=p.route.length && !reduce ? Math.abs(Math.sin(.25*(p.walking+phase*p.pace)))*size*.082:0
+    const focus=c.selected===p.id||p.id===c.follow||pointer===p.id
+    ctx.beginPath()
+    ctx.ellipse(u,v,size*.37,size*.103,0,0,2*Math.PI)
+    ctx.fillStyle=focus?'#fff2a1':'rgba(55,30,18,.44)'
+    ctx.fill()
+    if(focus) {ctx.strokeStyle='#faaf2f';ctx.lineWidth=2;ctx.stroke()}
+    sprite(sprites,p.avatar,u,v+1-bob,Math.round(size*.92),Math.round(size))
+    scarf(ctx,p,u,v+1-bob,size)
+    targets.push({x:u,y:v-size*.46,r:Math.max(12,size*.46),id:p.id})
+    drawn.push({u,v,p,focus})
+  }
+  const time=world.time%1440
+  if(options.night){
+    const darkness=clamp(Math.max((465-time)/155,(time-1030)/150),0,1)
+    if(darkness){
+      ctx.fillStyle='rgba(20,25,81,'+darkness*.49+')'
+      ctx.fillRect(0,0,width,height)
+      for(const [x,y] of [[710,213],[881,213],[474,358],[1125,343],[913,823],[1156,712],[451,752]]){
+        const [u,v]=screen(x,y)
+        const glow=ctx.createRadialGradient(u,v,0,u,v,z*14)
+        glow.addColorStop(0,'rgba(255,220,95,'+darkness*.9+')')
+        glow.addColorStop(1,'#ffb54500')
+        ctx.fillStyle=glow;ctx.fillRect(u-15*z,v-15*z,30*z,30*z)
+      }
+    }
+  }
+  lights(ctx,screen,z,reduce?0:t,options.night&&(time<435||time>=1060))
+  if(options.snow&&!reduce)flakes(ctx,t,width,height,world.time)
+  if(!overview){
+    for(const h of world.homes){
+      const sleepers=h.occupants.filter(id=>world.people[id]?.bed==='asleep')
+      if(!sleepers.length)continue
+      const [x,y]=screen(h.x,h.y)
+      const focus=sleepers.includes(c.follow)||sleepers.includes(c.selected)
+      tag(x,y-20*z,'☾  Zzz · '+sleepers.length,focus)
+      targets.push({x,y:y-20*z,r:34,action:'home:'+h.id})
+    }
+  }
+  const center=([x,y])=>Math.hypot(x-width/2,y-height/2)
+  document.body.classList.toggle('overview-mode',overview)
+  drawn.sort((a,b)=>Number(b.focus)-Number(a.focus)||center([a.u,a.v])-center([b.u,b.v]))
+  for(const {u,v,p,focus} of drawn){
+    if(focus || (options.names && !overview && labels.length<(width<600?4:8) && v>125&&v<height-50 && u>26&&u<width-26)) {
+      if(!focus && labels.some(([a,b])=>Math.hypot(a-u,b-v+size)<Math.min(135,width*.15))) continue
+      if(!focus && drawn.some(q=>q.p!==p && Math.abs(q.u-u)<36+size*.36 && q.v<v-14 && q.v>v-size-34)) continue
+      const icon=!focus && (labels.length===1||labels.length===4||labels.length===7)
+      const n=labels.length
+      tag(u,v-size-9,p.name,focus,icon?[p.job===2?4:p.job===6?7:p.job===4?2:3,3,15,5,7,5][p.action]:-1)
+      if(labels.length>n) targets.push({x:u,y:v-size-19,r:19,id:p.id})
+    }
+  }
+  if(overview && width>580){
+    for(const [name,x,y] of barrios){const [u,v]=screen(x,y);tag(u,v,name)}
+  }
+  if(!overview&&options.bubbles)voices(world,drawn,size,t)
+  mc.drawImage(landscape(map),0,0,360,240)
+  mc.fillStyle='rgba(22,27,42,.35)'
+  mc.beginPath();mc.rect(0,0,360,240)
+  const frame=[left*360/1586,top*240/992,width/z*360/1586,height/z*240/992]
+  mc.rect(...frame);mc.fill('evenodd')
+  mc.strokeStyle='#18192d';mc.lineWidth=7;mc.strokeRect(...frame)
+  mc.strokeStyle='#fff6d8';mc.lineWidth=4;mc.strokeRect(...frame)
+  document.querySelector('#place').textContent=barrios[barrio(c.x,c.y)][0]
+}
+
+function hit(x,y) {
+  return targets.findLast(o=>o.box?Math.abs(x-o.x)<o.box[2]/2&&Math.abs(y-o.y)<o.box[3]/2:Math.hypot(x-o.x,y-o.y)<o.r)
+}
+export function controls(select,open,stopFollow,act) {
+  let drag=false,start,prevDist
+  const pointers=new Map()
+  const dist=()=>{const [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)}
+  canvas.onpointerdown=e=>{
+    canvas.setPointerCapture(e.pointerId)
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+    down=true;drag=pointers.size>1
+    if(drag) prevDist=dist()
+    start={x:e.clientX,y:e.clientY}
+  }
+  canvas.onpointermove=e=>{
+    const x=e.clientX,y=e.clientY
+    if(!down||!pointers.has(e.pointerId)) {
+      const item=hit(x,y)
+      canvas.style.cursor=item?'pointer':'grab'
+      pointer=item?.id
+      return
+    }
+    const prev=pointers.get(e.pointerId)
+    pointers.set(e.pointerId,{x,y})
+    if(pointers.size===2) {
+      const d=dist()
+      if(prevDist && d) zoom(d/prevDist)
+      prevDist=d
+    } else {
+      if(!drag&&Math.hypot(start.x-x,start.y-y)>4) drag=true
+      if(drag){
+        stopFollow()
+        camera.x-=(x-prev.x)/camera.z
+        camera.y-=(y-prev.y)/camera.z
+        constrain();pointer=null
+      }
+    }
+  }
+  canvas.onpointerup=e=>{
+    pointers.delete(e.pointerId)
+    down=!!pointers.size
+    if(drag)return
+    const item=hit(e.clientX,e.clientY)
+    if(item?.id!=null)select(item.id)
+    else if(item?.site!=null)open('works')
+    else if(item?.action)act(item.action)
+    else if(camera.z<=minZoom()+.01) go(left+e.clientX/camera.z,top+e.clientY/camera.z)
+    else open(null)
+  }
+  canvas.onpointercancel=e=>{pointers.delete(e.pointerId);down=!!pointers.size}
+  canvas.onpointerleave=()=>{pointer=null}
+  canvas.addEventListener('wheel',e=>{
+    e.preventDefault()
+    zoom(Math.exp(-clamp(e.deltaY,-140,140)*.002),e.clientX,e.clientY)
+  },{passive:false})
+  const move=e=>{
+    const r=mini.getBoundingClientRect()
+    stopFollow()
+    go((e.clientX-r.left)*1586/r.width,(e.clientY-r.top)*992/r.height,Math.max(camera.z,1.1))
+  }
+  mini.onpointerdown=e=>{mini.setPointerCapture(e.pointerId);move(e)}
+  mini.onpointermove=e=>{if(mini.hasPointerCapture(e.pointerId))move(e)}
+}
+
+export function miniature(canvas,banner=false){
+  if(banner)return canvas.getContext("2d").drawImage(landscape(map),240,255,730,305,0,0,canvas.width,canvas.height)
+  canvas.getContext('2d').drawImage(landscape(map),0,0,canvas.width,canvas.height)}
