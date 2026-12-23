@@ -39,6 +39,16 @@ export function mind(w,p){
   else if(fear>48){label='Miedo';thought='Después de lo que ha pasado, prefiero estar en casa.';need=2}
   else if(grief>20){label='Tristeza';thought='Echo de menos a '+p.lost+'. Me vendría bien hablar.';need=3}
   else if(jealousy>25){label='Celos';thought='¿Qué pasa entre '+partner.name+' y '+rival.name+'? Quiero hablarlo.';need=3}
+  else if(p.trip){
+    label=p.trip.build?'En la cuadrilla':'En La Vega'
+    thought=p.trip.build?'Hoy me toca ayudar con la obra de La Vega.':[
+      'Desde la orilla se ven los peces entre los juncos.',
+      'Traeré leña para las estufas y moras para el camino.',
+      'Quiero aprender a hacer mis propias herramientas.',
+      'Voy a ver cómo van las hortalizas.',
+      '¿Quién se apuntará a tocar conmigo?'
+    ][p.trip.id]
+  }
   else if(stress>=45){label='Preocupación';thought=p.arrears?'Debo '+p.arrears+' monedas de alquiler. Necesito trabajar.':'Voy a guardar el sueldo de hoy.';need=0}
   else if(loneliness>=65){label='Soledad';thought=partner?'Llevo demasiado tiempo sin ver a '+partner.name+'.':'Hace horas que no hablo con nadie. ¿Quién andará por la plaza?';need=3}
   else if(warmth>20){label='Alegría';thought='La charla con '+p.companion+' me ha sentado bien.'}

@@ -20,7 +20,12 @@ function realign(w,delta){
   w.time+=delta
   if(w.drought>old)w.drought+=delta
   w.lastVote+=delta
+  if(w.current?.nextShift>old)w.current.nextShift+=delta
+  if(w.vega){
+    for(const key of ['nextVisit','nextBuild','ripe','regrow'])if(w.vega[key]>old)w.vega[key]+=delta
+  }
   for(const p of w.people){
+    if(p.nextTrip>old)p.nextTrip+=delta
     if(p.jail>old)p.jail+=delta
     if(p.agenda)p.agenda.until+=delta
     if(p.meet)p.meet+=delta

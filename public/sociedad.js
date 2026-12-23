@@ -232,6 +232,7 @@ function family(w,birth){
   }
 }
 function death(w,p){
+  delete p.trip
   p.dead=w.time
   for(const id of new Set([p.partner,...p.children,...p.parents,...Object.keys(p.friends).filter(id=>p.friends[id]>=50).map(Number)])){
     const relative=w.people[id]
@@ -310,6 +311,7 @@ export function judge(w,c,id){
   c.status=p.dead?'Archivado':'Resuelto'
   if(!p.dead){
     delete p.bed;delete p.agenda;delete p.meet
+    delete p.trip
     p.jail=Math.max(p.jail||0,w.time)+(c.kind==='Asesinato'?4320:720)
     p.route=[];p.node=nearest(794,348);[p.x,p.y]=points[p.node]
     p.wait=0;p.action=2;p.plan=null;p.source=null;p.shop=null;p.idea=''

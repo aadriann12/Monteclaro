@@ -1,3 +1,4 @@
+import {initVega,excursion,finishTrip,tripStatus} from './vega.js'
 import {prepare,winterMinute,needWarmth,storm,soup} from './invierno.js'
 import {mind} from './mente.js'
 import {resting,syncMadrid} from './reloj.js'
@@ -36,7 +37,7 @@ const families='Vega Robles Pardo Ríos León Prado Sanz Vela Mora Peña Rey Sie
 const limit=n=>Math.max(0,Math.min(100,n))
 export const day=w=>1+Math.floor(w.time/1440)
 export const clock=t=>[Math.floor(t/60)%24,t%60].map(n=>String(n).padStart(2,'0')).join(':')
-export const now=p=>p.bed==='asleep'?'Durmiendo en casa':p.bed?'De vuelta para dormir':p.action===2&&p.cold>=35?(p.route.length?'Buscando refugio':'Entrando en calor'):p.action===0&&p.job===2&&p.firewood?'Preparando leña':p.route.length ? moving[p.action] : actions[p.action]
+export const now=p=>p.bed==='asleep'?'Durmiendo en casa':p.bed?'De vuelta para dormir':p.trip?tripStatus(p):p.action===2&&p.cold>=35?(p.route.length?'Buscando refugio':'Entrando en calor'):p.action===0&&p.job===2&&p.firewood?'Preparando leña':p.route.length ? moving[p.action] : actions[p.action]
 const rand=w=>(w.seed=(Math.imul(w.seed,1664525)+1013904223)>>>0)/4294967296
 const pick=(w,a)=>a[Math.floor(rand(w)*a.length)]
 export function peopleAt(w,b) {return w.people.filter(p=>resident(p)&&barrio(p.x,p.y)===b)}
@@ -78,6 +79,7 @@ export function newWorld(seed=5102,minute=590) {
   alignSleep(w)
   for(const p of w.people)if(!p.bed&&p.id%3!==0)decide(w,p)
   encounter(w)
+  initVega(w)
   return w
 }
 export function createCitizen(w,{area=1,addr,name,last,avatar,job,trait,age,coins,goal,honesty,temper,party,story,secret}={}){
@@ -139,6 +141,7 @@ function decide(w,p) {
   else if(p.energy<=18||needWarmth(p)) a=2
   else if(p.job===2&&w.wood<24&&p.energy>=35)a=0
   else if((lunch||dinner)&&p.full<60&&w.food)a=1
+  else if(a!==3&&excursion(w,p))return
   else if(emotion.need!=null&&p.action!==emotion.need)a=emotion.need
   else if(a===null&&emotion.ambition>=70&&p.action!==0)a=0
   else if(a===null) {
@@ -219,6 +222,7 @@ function bond(w,p) {
   if(w.time-w.events[0]?.time>=2) log(w,meal?3:changed?12:5,p.name+' y '+other.name+(meal?' compartieron mesa.':changed?' debatieron en la calle.':' charlaron un rato.'),p.id)
 }
 function finish(w,p) {
+  if(p.trip){finishTrip(w,p);decide(w,p);return}
   const name=p.name
   switch(p.action) {
     case 0:{
@@ -243,8 +247,9 @@ function finish(w,p) {
     case 2:p.energy=limit(p.energy+62);memory(w,p,'Descansé en casa.');break
     case 3:p.mood=limit(p.mood+6);bond(w,p);break
     case 4:
-      if(w.current?.site===p.site) {
-        w.current.work+=p.job===5?3:1
+      if(w.current&&w.current.site===p.site&&p.node===sites[p.site].node&&!(w.current.nextShift>w.time)){
+        w.current.work++
+        w.current.nextShift=w.time+45
         memory(w,p,'Ayudé en la obra de '+structures[w.current.type][0]+'.')
         if(w.current.work>=w.current.need) complete(w)
       }
@@ -314,6 +319,7 @@ function sleepRoutine(w,p,instant=false){
     return false
   }
   if(!p.bed){
+    delete p.trip
     p.bed='return'
     p.plan=p.source=p.shop=null;p.idea='';p.served=false
     delete p.meet;delete p.agenda
@@ -360,6 +366,7 @@ export function walk(w,steps=1){
   }
 }
 export function tick(w,visible=false) {
+  initVega(w)
   if(!visible)walk(w,210)
   w.time++
   const minute=w.time%1440
@@ -404,8 +411,9 @@ export function tick(w,visible=false) {
   if(minute>=360&&minute<1380)encounter(w)
 }
 
-// Actualiza únicamente los textos generados por el juego en partidas anteriores.
+// Conserva las calles y los habitantes de las partidas previas al añadir La Vega.
 export function updateTown(w){
+  initVega(w)
   for(const entry of [...w.events,...w.news]){
     entry.text=entry.text.replace(/^Abre el mercado de [A-Z][a-z]+\./,'Abre el mercado de Monteclaro.').replace(/^Amanece en [A-Z][a-z]+\./,'Amanece en Monteclaro.')
   }

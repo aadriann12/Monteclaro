@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {points,links,path,local} from '../public/calles.js'
+import {mapWidth,mapHeight,points,links,path,local} from '../public/calles.js'
 import {newWorld,createCitizen,tick,vote,cloudInput,applyCloud,sites} from '../public/mundo.js'
 import {features,forward,N,infer} from '../lib/network.js'
 import weights from '../lib/weights.js'
@@ -9,11 +9,11 @@ import {POST} from '../api/consejo.js'
 function post(body) {
   return POST(new Request('https://localhost/api/consejo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}))
 }
-test('Todos los cruces tienen ruta a la plaza y los cuatro barrios tienen habitantes',()=>{
+test('Todos los cruces tienen ruta a la plaza y los cuatro barrios residenciales tienen habitantes',()=>{
   let w=newWorld()
   assert.equal(new Set(w.people.map(p=>p.name+' '+p.last)).size,12)
-  assert.equal(local.length,4)
-  for(const list of local) assert.ok(w.people.some(p=>list.includes(p.home)))
+  assert.equal(local.length,5)
+  for(const list of local.slice(0,4)) assert.ok(w.people.some(p=>list.includes(p.home)))
   for(const from of points.keys()){
     let node=from
     for(const to of path(from,0)) {
@@ -99,7 +99,7 @@ for(const cadence of [105,420,0]) test('Catorce días en modo '+(cadence||'sin c
   assert(w.projects.length>0&&w.projects.length<=sites.length)
   assert(w.people.length>=12&&w.people.length<=60)
   assert(w.people.every(p=>[p.full,p.mood,p.energy].every(x=>x>=0&&x<=100)))
-  assert(w.people.every(p=>p.x>=0&&p.x<=1586&&p.y>=0&&p.y<=992))
+  assert(w.people.every(p=>p.x>=0&&p.x<=mapWidth&&p.y>=0&&p.y<=mapHeight))
   if(cadence)assert(w.executed>0)
 })
 

@@ -1,10 +1,12 @@
+export const mapWidth=2626,mapHeight=992
 export const barrios = [
   ['El Molino',265,396,'Cultivos y viviendas'],
   ['Plaza Mayor',793,501,'Ayuntamiento, árbol de Navidad y jardines'],
   ['El Mercado',1110,481,'Puestos y herrería'],
-  ['La Ribera',1440,506,'Puente y casas del río']
+  ['La Ribera',1440,506,'Puente y casas del río'],
+  ['La Vega',2106,500,'Bosque, laguna y obras vecinales']
 ]
-export const barrio = x=>x<530?0:x<997?1:x<1330?2:3
+export const barrio = x=>x<530?0:x<997?1:x<1330?2:x<1586?3:4
 
 export const points = [], links = [], local = barrios.map(()=>[])
 const lookup = new Map()
@@ -49,6 +51,17 @@ road(641,526,589,530)
 road(458,547,423,566,390,565)
 road(1155,549,1155,526)
 road(1082,544,1078,517)
+
+// Los cruces nuevos van al final para conservar los índices de partidas previas.
+export const trails=[
+  [1565,533,1642,533,1730,509,1830,508,1924,530,2010,530,2106,492,2190,492,2280,527,2378,530,2460,488],
+  [1730,509,1744,416,1770,330,1860,308,1940,333,2020,333,2086,367,2106,492],
+  [2086,367,2180,390,2262,390,2330,365,2425,398,2460,488],
+  [1730,509,1694,606,1740,710,1840,743,1930,769,2010,715,2048,634,2010,530],
+  [2010,715,2090,773,2172,773,2260,755,2364,768,2444,718,2475,619,2378,530],
+  [2280,527,2340,598,2364,684,2364,768]
+]
+for(const trail of trails)road(...trail)
 
 export const distance = (a,b) => Math.hypot(points[a][0]-points[b][0],points[a][1]-points[b][1])
 // Dijkstra routes are shared by all agents that go to the same destination.
