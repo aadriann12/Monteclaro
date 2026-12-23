@@ -1,8 +1,9 @@
-import {panorama,vegaOverlay} from './paisaje.js'
-import {landscape,lights,flakes,scarf,roof} from './navidad.js'
+import {sign} from './relieve.js'
+import {plots,facade} from './parcelas.js'
+import {lamps,panorama,vegaOverlay} from './paisaje.js'
+import {landscape,lights,flakes,scarf} from './navidad.js'
 import {mind} from './mente.js'
 import {barrios,barrio,points,mapWidth,mapHeight} from './calles.js'
-import {sites} from './mundo.js'
 const clamp=(v,l,h)=>Math.max(l,Math.min(v,h))
 const canvas=document.querySelector('#view'),ctx=canvas.getContext('2d',{alpha:false})
 const mini=document.querySelector('#mini'),mc=mini.getContext('2d')
@@ -53,10 +54,11 @@ export function zoom(by,x=width/2,y=height/2) {
 function screen(x,y) {return [(x-left)*camera.z,(y-top)*camera.z]}
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
 function sprite(img,n,x,y,sx,sy){
-  const cols=img===buildings?3:4,rows=img===buildings?2:4
+  const cols=4,rows=4
   const w=img.naturalWidth/cols,h=img.naturalHeight/rows
   ctx.drawImage(img,(n%cols)*w,Math.floor(n/cols)*h,w,h,Math.round(x-sx/2),Math.round(y-sy),sx,sy)
 }
+const storeSigns=[[558,391],[996,510],[1256,526],[216,270],[1010,378]]
 function tag(x,y,text,focus=false,icon=-1) {
   ctx.font=(focus?'1000 15px':'900 13px')+' Nunito'
   const w=icon>=0?32:Math.ceil(ctx.measureText(text).width)+19,h=icon>=0?29:23
@@ -140,7 +142,15 @@ function voices(world,drawn,size,t){
     else lines.push(word)
   }
   const w=Math.min(max,Math.max(...[label,...lines].map(l=>ctx.measureText(l).width)))+24,h=33+16*lines.length
-  const x=Math.round(clamp(who.u-w/2,limit-13,width-w-9)),y=Math.round(who.v-size-h-10)
+  let x=Math.round(clamp(who.u-w/2,limit-13,width-w-9)),y=Math.round(who.v-size-h-10)
+  const board=targets.find(o=>o.sign&&Math.abs(o.x-x-w/2)<(o.box[2]+w)/2&&Math.abs(o.y-y-h/2)<(h+o.box[3])/2)
+  if(board){
+    const edge=board.x+board.box[2]/2+6
+    const before=board.x-board.box[2]/2-w-6
+    if(edge+w<width-9)x=Math.round(edge)
+    else if(before>limit-13)x=Math.round(before)
+    else y=Math.round(board.y-h-22)
+  }
   const tip=clamp(who.u,x+13,x+w-13)
   ctx.save()
   ctx.strokeStyle='#342238';ctx.lineWidth=2.5
@@ -157,8 +167,7 @@ export function draw(world,phase,options,t) {
   const c=camera, z=c.z, winter=options.winter!==false
   const placePos=p=>{
     if(p.bed==='asleep'&&world.homes[p.address]){
-      const {x,y}=world.homes[p.address]
-      return [x,y]
+      return facade(world.homes[p.address])
     }
     const dest=points[p.route[0]]
     let x=p.x+p.side*.6, y=p.y+p.side*.6
@@ -174,7 +183,7 @@ export function draw(world,phase,options,t) {
     c.x=fx;c.y=fy
   }
   constrain()
-  const ground=panorama(winter?landscape(map):map,world,winter)
+  const ground=panorama(winter?landscape(map):map,world,winter,buildings)
   targets=[];labels=[]
   ctx.fillStyle='#171d2d'
   ctx.fillRect(0,0,width,height)
@@ -183,41 +192,33 @@ export function draw(world,phase,options,t) {
   if(!reduce) ambience(t,z)
   ctx.imageSmoothingEnabled=true
   for(const q of [...world.projects,world.current].filter(Boolean)){
-    const site=sites[q.site], [x,y]=screen(site.x,site.y)
-    if(!q.end){
-      ctx.save()
-      const rise=(.22+.78*Math.min(1,q.work/q.need))*110*z
-      ctx.beginPath();ctx.rect(x-60*z,y-rise,120*z,rise);ctx.clip()
-      sprite(buildings,q.work/q.need<.55?5:q.type,x,y,115*z,110*z)
-      ctx.restore()
-    }else sprite(buildings,q.type,x,y,115*z,110*z)
-    if(q.end&&winter)roof(ctx,x,y,z)
+    const [a,b,size]=plots[q.site], [x,y]=screen(a,b)
     if(!q.end) {
       ctx.fillStyle='#222437';ctx.fillRect(x-19*z,y,38*z,4*z)
       ctx.fillStyle='#ffc058';ctx.fillRect(x-18*z,y+z,36*z*q.work/q.need,2*z)
     }
-    targets.push({x,y:y-55*z,r:55*z,site:q.site})
+    targets.push({x,y:y-.42*size*z,r:.42*size*z,site:q.site})
   }
 
   const overview=z<=minZoom()+.01
-  vegaOverlay(ctx,world,screen,z,reduce?0:t,targets,overview,tag)
+  vegaOverlay(ctx,world,screen,z,reduce?0:t,targets,overview,winter,options.pins)
   if(winter){
     const [firX,firY]=screen(791,451)
     targets.push({x:firX,y:firY,box:[0,0,130*z,221*z],action:'winter'})
   }
   if(!overview){
     for(const s of world.shops){
-      const [x,y]=screen(s.x,s.y)
+      const [x,y]=screen(...facade(s))
       targets.push({x,y,r:Math.min(65,64*z),action:'shop:'+s.id})
       if(!options.pins)continue
-      const k=Math.round(y-41*z)
-      ctx.fillStyle='#242840';ctx.strokeStyle='#ffda78';ctx.lineWidth=2
-      ctx.beginPath();ctx.roundRect(x-16,k-16,32,31,9);ctx.fill();ctx.stroke()
-      sprite(objects,s.goods?7:s.product==='Pan'?3:9,x,k+12,25,25)
-      targets.push({x,y:k,r:17,action:'shop:'+s.id})
+      const [u,v]=s.id<5?screen(...storeSigns[s.id]):[x+42*z,y+19*z]
+      const k=sign(ctx,u,v,Math.round(34*clamp(z,.86,1.35)),z,winter)
+      const size=Math.round(23*clamp(z,.86,1.35))
+      sprite(objects,s.goods?7:s.product==='Pan'?3:9,u,k+size/2,size,size)
+      targets.push({sign:true,x:u,y:k,box:[0,0,34,30],action:'shop:'+s.id})
     }
     for(const h of world.homes){
-      const [x,y]=screen(h.x,h.y)
+      const [x,y]=screen(...facade(h))
       targets.push({x,y,r:49*z,action:'home:'+h.id})
     }
   }
@@ -266,6 +267,10 @@ export function draw(world,phase,options,t) {
         const [u,v]=screen(x,y)
         ctx.drawImage(lampGlow,u-15*z,v-15*z,30*z,30*z)
       }
+      for(const [x,y] of lamps){
+        const [u,v]=screen(x,y-48)
+        ctx.drawImage(lampGlow,u-26*z,v-26*z,52*z,52*z)
+      }
       ctx.globalAlpha=1
     }
   }
@@ -275,7 +280,7 @@ export function draw(world,phase,options,t) {
     for(const h of world.homes){
       const sleepers=h.occupants.filter(id=>world.people[id]?.bed==='asleep')
       if(!sleepers.length)continue
-      const [x,y]=screen(h.x,h.y)
+      const [x,y]=screen(...facade(h))
       const focus=sleepers.includes(c.follow)||sleepers.includes(c.selected)
       tag(x,y-20*z,'☾  Zzz · '+sleepers.length,focus)
       targets.push({x,y:y-20*z,r:34,action:'home:'+h.id})
@@ -289,6 +294,7 @@ export function draw(world,phase,options,t) {
   drawn.sort((a,b)=>Number(b.focus)-Number(a.focus)||center([a.u,a.v])-center([b.u,b.v]))
   for(const {u,v,p,focus} of drawn){
     if(focus || (options.names && !overview && labels.length<(width<600?4:8) && v>125&&v<height-50 && u>26&&u<width-26)) {
+      if(!focus&&targets.some(o=>o.sign&&Math.abs(o.x-u)<o.box[2]/2+26&&Math.abs(o.y-v+size+20)<28))continue
       if(!focus && labels.some(([a,b])=>Math.hypot(a-u,b-v+size)<Math.min(135,width*.15))) continue
       if(!focus && drawn.some(q=>q.p!==p && Math.abs(q.u-u)<36+size*.36 && q.v<v-14 && q.v>v-size-34)) continue
       const icon=!focus && (labels.length===1||labels.length===4||labels.length===7)
@@ -400,10 +406,10 @@ export function controls(select,open,stopFollow,act) {
 export function miniature(canvas,banner=false,winter=true,w){
   const ground=winter?landscape(map):map
   if(banner)return canvas.getContext("2d").drawImage(ground,240,255,730,305,0,0,canvas.width,canvas.height)
-  canvas.getContext('2d').drawImage(panorama(ground,w,winter),0,0,canvas.width,canvas.height)}
+  canvas.getContext('2d').drawImage(panorama(ground,w,winter,buildings),0,0,canvas.width,canvas.height)}
 
 export function regionPreview(canvas,w,winter,l){
-  const ground=panorama(winter?landscape(map):map,w,winter)
+  const ground=panorama(winter?landscape(map):map,w,winter,buildings)
   const width=l?620:1040,height=width*canvas.height/canvas.width
   const x=l?clamp(l.x-width/2,1586,mapWidth-width):1586
   const y=l?l.y-height/2-75:35

@@ -1,3 +1,4 @@
+import {plots} from './parcelas.js'
 import {places,stages,stage,shifts,progress,activeSite,present,canBuild} from './vega.js'
 import {prepare,temperature,forecast,stock,heated,hearth,households,soup,diners,storm} from './invierno.js'
 import {mind} from './mente.js'
@@ -394,14 +395,14 @@ async function talkToResident(message,formEl){
 
 function settings(){
   const speech=toggle('winter','Ambientación de Navidad','Alterna entre nieve navideña y el mapa de verano.')+toggle('snow','Nieve en el mapa','Activa los copos si tu dispositivo permite animaciones.')+toggle('bubbles','Voces y pensamientos','Muestra los diálogos y pensamientos en el mapa.')
-  if(shared)return '<h3>Villa común · Observación</h3><p>Todos ven la misma historia. La ciudad se guarda a diario y recupera el tiempo transcurrido al abrirla. La pausa solo afecta a tu pantalla.</p><p>La red neuronal de Monteclaro toma decisiones cada diez minutos. Los vecinos siguen sus rutinas con la hora de Madrid.</p>'+button('switchVilla','Volver a mi partida editable')+speech+toggle('pins','Comercios','Señala las tiendas.')+toggle('names','Nombres','Muestra las etiquetas.')+toggle('night','Luz','Oscurece al anochecer.')
+  if(shared)return '<h3>Villa común · Observación</h3><p>Todos ven la misma historia. La ciudad se guarda a diario y recupera el tiempo transcurrido al abrirla. La pausa solo afecta a tu pantalla.</p><p>La red neuronal de Monteclaro toma decisiones cada diez minutos. Los vecinos siguen sus rutinas con la hora de Madrid.</p>'+button('switchVilla','Volver a mi partida editable')+speech+toggle('pins','Letreros','Señala las tiendas y los lugares de La Vega.')+toggle('names','Nombres','Muestra las etiquetas.')+toggle('night','Luz','Oscurece al anochecer.')
   return gemPanel()+'<h3>Inteligencia de los vecinos</h3>'+toggle('cloud','IA en la nube',state)+
     '<p>Una red neuronal de Monteclaro en Vercel elige actividades y preferencias en grupo cada 30 segundos. Si no responde, los vecinos siguen rutinas.</p>'+
     '<p class="note">'+pretty(w.modelPlans)+' planes recibidos · '+pretty(w.executed)+' acciones iniciadas por IA.</p>'+
     '<p>Voz de Monteclaro genera frases en español con un modelo de trigramas. Ambos modelos funcionan en Vercel sin claves externas.</p>'+
     '<h3>Hora peninsular · Día '+day(w)+'</h3><p>El reloj sigue la hora de Madrid. Los vecinos vuelven a casa desde las 22:30 y se despiertan desde las 06:00. Los botones 1×, 2× y 4× cambian la velocidad al caminar.</p>'+
     toggle('away','Avanzar al regresar','Simula hasta 24 horas de ausencia. El reloj siempre vuelve a la hora de Madrid.')+
-    toggle('pins','Iconos de tiendas','Pulsa un comercio del mapa para ver sus ventas.')+
+    toggle('pins','Letreros del mapa','Señala las tiendas y los lugares de La Vega.')+
     '<h3>Mapa</h3>'+speech+toggle('names','Nombres y acciones','Muestra etiquetas sobre los vecinos.')+toggle('night','Ciclo de luz','Oscurece al anochecer.')+
     '<h3>Partida</h3><p>El progreso se guarda en este navegador. El tiempo en pausa se respeta al salir.</p>'+
     button('switchVilla','Visitar la villa común')+button('save','Guardar ahora','secondary')+
@@ -506,7 +507,7 @@ function action(value){
   else if(act==='valleyWatch'){open(null);watched='vega';cut(performance.now())}
   else if(act==='district'){stopFollow();if(id===4)showValley();else go(barrios[id][1],barrios[id][2]);open(null);toast(barrios[id][0])}
   else if(act==='person')select(id)
-  else if(act==='site'){go(sites[id].x,sites[id].y,1.8);open(null)}
+  else if(act==='site'){stopFollow();go(plots[id][0],plots[id][1]-50,1.8);open(null)}
   else if(act==='follow'){camera.follow=selected;camera.z=Math.max(1.45,camera.z);open(null)}
   else if(act==='toggleLog'){
     const feed=document.querySelector('.feed'),mobile=matchMedia('(max-width:780px),(max-height:600px)').matches

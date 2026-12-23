@@ -1,3 +1,4 @@
+import {surface,frost,bank,shadow,foliage,grain} from './relieve.js'
 // Capas de temporada en coordenadas del mundo. El mapa y las rutas siguen
 // siendo los mismos. El terreno nevado se calcula una sola vez por sesión.
 import {temperature} from './invierno.js'
@@ -50,34 +51,7 @@ function ornament(c,x,y,r,col){
   dot(c,x,y,r+1.6,'#392230');dot(c,x,y,r,col)
   dot(c,x-1,y-1,r*.48,cream)
 }
-function garland(c,x,y,u,v,loops=2,depth=9){
-  const count=loops*12
-  for(let i=0;i<=count;i++){
-    const a=i/count,b=x+(u-x)*a,d=y+(v-y)*a+Math.abs(Math.sin(a*Math.PI*loops))*depth
-    dot(c,b,d,5.7,'#123f3a');dot(c,b-1,d-2,4,i%2?'#21835a':'#246549')
-    if(i%3===0){
-      const col=colors[(i/3+loops)%5]
-      ornament(c,b,d+3,3,col)
-      bulbs.push([b,d+3,col])
-    }
-    if(i%12===0){
-      shape(c,[b-8,d-6,b,d-2,b+8,d-6,b+8,d+5,b,d+1,b-8,d+5],red,'#751f2a',1)
-      dot(c,b,d,2,gold)
-    }
-  }
-}
-function snowcap(c,x,y,u,v){
-  line(c,x,y+2,u,v+2,10,'#4e6598')
-  line(c,x,y,u,v,10,blue)
-  line(c,x,y-2,u,v-2,7,snow)
-  const n=Math.max(2,Math.floor(Math.hypot(u-x,v-y)/4))
-  for(let i=1;i<n;i++){
-    const a=i/n,b=x+(u-x)*a,d=y+(v-y)*a
-    if(i%5===1)shape(c,[b-2,d+1,b,d+9+i%7,b+2,d+1],blue,'',0)
-    dot(c,b,d-3,3+Math.sin(i*.65)*2,snow)
-  }
-}
-function tree(c,x,y,scale,lights=false){
+function tree(c,x,y,scale){
   c.save();c.translate(x,y);c.scale(scale,scale);c.lineJoin='round'
   c.fillStyle=ink;c.fillRect(-12,-44,24,44);c.fillStyle='#a85930';c.fillRect(-8,-44,15,44)
   for(let j=0;j<4;j++){
@@ -96,7 +70,6 @@ function tree(c,x,y,scale,lights=false){
       if((i+j)%2===0){
         const color=[red,gold,'#78dbff','#ff4957'][(i+7+j*2)%4]
         ornament(c,a,d+5,4.7,color)
-        if(lights)bulbs.push([x+a*scale,y+(d+5)*scale,color])
       }
     }
   }
@@ -105,8 +78,9 @@ function tree(c,x,y,scale,lights=false){
   gift(c,-31,10,26,17,'#9151bf');gift(c,3,11,20,20,red)
   c.restore()
 }
-function snowman(c,x,y){
-  c.save();c.translate(x,y)
+export function snowman(c,x,y){
+  shadow(c,x,y,14)
+  c.save();c.translate(x,y);c.scale(.79,.79)
   for(const dir of [-1,1])line(c,dir*10,-21,dir*27,-31,3,'#562e25')
   for(const [a,b] of [[17,-17],[13,-41]]){
     dot(c,0,b,a+2,'#455574');dot(c,0,b,a,blue);dot(c,-2,b-2,a-2,snow)
@@ -119,47 +93,88 @@ function snowman(c,x,y){
   c.fillStyle=red;c.fillRect(-10,-59,20,4)
   c.restore()
 }
-function snowGround(c){
-  // Cobertura de nieve según el material y la iluminación del terreno.
-  const layer=c.getImageData(0,0,1586,992),d=layer.data
-  for(let i=0;i<d.length;i+=4){
-    const r=d[i],g=d[i+1],b=d[i+2]
-    if(g>b+12&&g>r*.94){
-      const l=Math.max(0,Math.min(1,(g-87)/128))
-      d[i]=17+224*l;d[i+1]=Math.min(251,44+210*l);d[i+2]=Math.min(255,67+240*l)
-    }else if(g>r*1.18&&b>r*1.35&&b>105){
-      d[i]=r*.55+g*.32;d[i+1]=g*.92;d[i+2]=b
-    }else if(g>160&&r>190){
-      d[i]=r*.96;d[i+1]=g*.87+32;d[i+2]=b*.65+79
+// Las luces salen de la misma posición que sus bombillas. La guirnalda
+// cuelga de la cornisa, por debajo de las tejas y encima de las ventanas.
+function trim(c,x,y,u,v,loops){
+  const n=Math.floor(Math.hypot(u-x,v-y)/2)
+  for(let i=0;i<=n;i++){
+    const a=i/n,b=Math.round(x+(u-x)*a),d=Math.round(y+(v-y)*a+Math.abs(Math.sin(a*Math.PI*loops))*6)
+    c.fillStyle='#24192377';c.fillRect(b-1,d+2,4,5)
+    c.fillStyle='#123632';c.fillRect(b-1,d,4,4+(i%3))
+    c.fillStyle=i%3?'#237343':'#518c54';c.fillRect(b-1,d-1,3,3)
+    if(i%6===2){
+      const color=colors[(i+loops)%5]
+      c.fillStyle=color;c.fillRect(b,d+3,3,3)
+      c.fillStyle=cream;c.fillRect(b,d+3,2,2)
+      bulbs.push([b+1,d+4,color])
     }
   }
-  c.putImageData(layer,0,0)
+  for(let j=0;j<=loops;j++){
+    const a=j/loops,b=Math.round(x+(u-x)*a),d=Math.round(y+(v-y)*a)
+    c.fillStyle='#801c32';c.fillRect(b-4,d-1,9,5)
+    c.fillStyle='#e13536';c.fillRect(b-4,d-2,3,5);c.fillRect(b+2,d-2,3,5)
+    c.fillStyle=gold;c.fillRect(b-1,d,3,3)
+  }
+}
+function festiveFir(c,map){
+  // La fuente de piedra sigue siendo el pedestal. Sus muros proyectan
+  // sombra sobre los adoquines y quedan visibles delante del árbol.
+  const x=791,y=507
+  bank(c,x,y-4,73,32,'#637c9b')
+  bank(c,x,y-7,71,30,'#c7e1fb')
+  bank(c,x-4,y-10,67,26,'#f3faff')
+  shadow(c,x,y,58)
+  foliage(map,c,x,y,183)
+  for(let j=0;j<5;j++){
+    const w=10+7*j
+    for(let i=-w;i<=w;i+=2){
+      const u=x+i,v=Math.round(365+j*21+Math.cos(i/w*1.72+j*.49)*9)
+      c.fillStyle=i%4?'#d18b35':'#ffe19b';c.fillRect(u,v,2,2)
+      if((i+w)%16===0&&Math.abs(i)<w-2){
+        const color=[red,gold,'#70ccff','#ff7345'][(j+((i+w)/16))%4]
+        ornament(c,u,v+3,3,color);bulbs.push([u,v+3,color])
+      }
+    }
+  }
+  star(c,x,326,14)
+  for(const [a,b,col] of [[-49,1,red],[26,-4,'#236fb9'],[8,12,red],[-24,14,'#43804d']]){
+    shadow(c,x+a+9,y+b,12);gift(c,x+a,y+b,18,14,col)
+  }
 }
 export function landscape(map){
   if(village)return village
-  village=document.createElement('canvas');village.width=1586;village.height=992
-  const c=village.getContext('2d')
-  c.drawImage(map,0,0);snowGround(c)
-  c.lineCap=c.lineJoin='round'
-  for(const pts of [[618,184,738,184],[849,184,967,184],[667,104,751,104],[834,104,929,104],[739,190,790,146],[791,146,845,190],[754,87,830,87],
-    [339,279,406,301],[407,301,489,212],[488,212,566,287],[383,213,483,206],[389,191,421,191],[220,481,305,501],[305,501,350,424],[350,424,402,478],[252,421,344,414],
-    [264,727,322,644],[322,644,375,749],[375,749,490,711],[328,642,452,624],[452,624,491,710],[847,795,894,714],[895,714,949,805],[949,805,1044,791],[894,714,996,715],[998,715,1044,791],
-    [1010,287,1253,288],[1070,214,1190,214],[1174,184,1213,184],[1041,682,1193,705],[1193,705,1249,624],[1249,624,1269,690],[1089,609,1216,609],
-    [1014,437,1134,437],[1139,451,1242,454],[1427,345,1521,355],[1521,355,1552,290],[1453,282,1550,282],[1403,85,1453,98],[1453,98,1532,77],[1449,44,1514,44],
-    [1324,492,1470,492],[1324,553,1474,553],[96,146,229,146],[112,73,175,66],[130,255,215,258],[448,322,544,320]])snowcap(c,...pts)
-  for(const pts of [[628,193,741,193],[851,193,956,193],[733,238,850,238],[354,295,406,311,1],[453,327,545,324],[1019,293,1248,294,3],[1018,443,1128,443],[1140,458,1233,462],[1331,557,1465,557],
-    [222,490,306,509],[361,754,480,721],[856,800,1020,805],[1066,690,1191,715],[1427,352,1520,366],[1412,91,1520,89],[130,154,222,154]])garland(c,...pts)
-  for(const [x,y] of [[794,225],[373,473],[1161,681],[436,746],[932,787],[1492,335],[1457,83]]){
-    dot(c,x,y,14,ink);dot(c,x,y,12,'#13633e');dot(c,x,y,6,'#492b22')
-    for(let i=0;i<6;i++)dot(c,x+9*Math.sin(i*1.047),y+9*Math.cos(i*1.047),2,i%2?gold:red)
-    line(c,x-6,y+11,x+6,y+11,5,red)
+  const c=surface(1586,992)
+  c.drawImage(map,0,0)
+  frost(c,[
+    ['blue',614,188,653,101,929,101,976,191],
+    ['blue',750,89,793,22,836,89],
+    ['red',336,280,381,213,491,205,565,289,552,293,489,229,415,304],
+    ['blue',1006,289,1071,212,1205,211,1267,276,1178,294],
+    ['blue',214,484,252,422,348,410,407,477,305,502],
+    ['red',256,728,323,642,450,621,494,708,340,755],
+    ['red',838,796,867,704,1008,708,1053,791,944,805],
+    ['blue',1041,682,1091,605,1221,606,1271,664,1191,705],
+    ['blue',1419,344,1454,278,1553,278,1585,343,1522,359],
+    ['red',1391,88,1423,43,1502,42,1534,86,1454,98],
+    ['red',97,147,167,59,237,147],
+    ['red',1026,410,1033,400,1122,400,1127,411]
+  ],true)
+  for(const pts of [[628,191,739,191,2],[850,191,956,191,2],[352,289,403,303,1],
+    [1018,292,1172,292,3],[1018,443,1125,443,2],[1333,549,1465,549,3],
+    [225,487,300,503,2],[356,752,474,721,2],[853,799,941,806,2],[1060,687,1188,704,2],
+    [1432,346,1516,359,2],[1409,87,1444,97,1]])trim(c,...pts)
+  // Montones irregulares sobre las barandillas, en la misma cuadrícula
+  // que los tablones, sin pintar líneas blancas a través de los postes.
+  for(const y of [489,532]){
+    for(let i=0;i<60;i++){
+      const x=1342+i*2,b=y+Math.round(grain(x,y)*2)
+      c.fillStyle='#94b6da';c.fillRect(x,b,3,4)
+      c.fillStyle=snow;c.fillRect(x,b-1,3,3)
+    }
   }
-  for(const [x,y] of [[549,503],[1003,640],[1257,157],[153,468],[675,841],[1466,708]])snowman(c,x,y)
-  for(const [x,y] of [[187,718],[569,298],[1289,485],[992,347],[1417,228]])tree(c,x,y,.43,true)
-  // La fuente se cubre de nieve y sirve de pedestal para el abeto.
-  c.beginPath();c.ellipse(791,506,80,40,0,0,2*Math.PI);c.fillStyle=blue;c.fill()
-  c.beginPath();c.ellipse(791,500,78,38,0,0,2*Math.PI);c.fillStyle=snow;c.fill()
-  tree(c,791,531,1,true)
+  snowman(c,550,491)
+  festiveFir(c,c.canvas)
+  village=c.canvas
   return village
 }
 export function lights(c,screen,z,t,night){
@@ -170,11 +185,11 @@ export function lights(c,screen,z,t,night){
     if(!night&&strength<.47)return
     const [u,v]=screen(x,y)
     if(u<0||v<0||u>innerWidth||v>innerHeight)return
-    c.globalAlpha=night?.48+strength*.5:strength*.74
+    c.globalAlpha=night?.37+strength*.46:strength*.30
     glow(c,u,v,(night?13:8)*z,color+'df')
     dot(c,u,v,1.9*z,cream)
   })
-  const [x,y]=screen(791,347)
+  const [x,y]=screen(791,326)
   c.globalAlpha=.55+.2*Math.sin(pulse)
   glow(c,x,y,z*32,'#ffcd44cd')
   c.restore()
@@ -202,12 +217,6 @@ export function scarf(c,p,x,y,h){
     shape(c,[-12,-35,-10,-42,-4,-46,6,-46,12,-42,15,-36,10,-37,10,-34],tint,ink,1.8)
     c.fillStyle=snow;c.fillRect(-11,-37,23,3);dot(c,12,-42,3.8,snow)
   }
-  c.restore()
-}
-export function roof(c,x,y,z){
-  c.save();c.translate(x,y);c.scale(z,z)
-  line(c,-33,-50,0,-75,5,snow);line(c,0,-75,33,-50,5,snow)
-  for(let i=-3;i<=3;i++)ornament(c,i*9,-45-i*i*.6,2.4,colors[i+3>4?1:i+3])
   c.restore()
 }
 export function indoor(c,home,lit,festive=true){
