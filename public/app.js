@@ -1,3 +1,6 @@
+import {buildRecap,festival,prioritizeTask,tradeVisitor,rankOf,initVida} from './vida.js'
+import {drawRelations,drawCharts} from './graficos.js'
+import {sound} from './sonido.js'
 import {plots} from './parcelas.js'
 import {places,stages,stage,shifts,progress,activeSite,present,canBuild} from './vega.js'
 import {prepare,temperature,forecast,stock,heated,hearth,households,soup,diners,storm} from './invierno.js'
@@ -68,13 +71,19 @@ let {world:w,options,savedAt}=restore()
 options.bubbles??=true
 options.snow??=true
 options.winter??=true
+options.sound??=false
 document.body.classList.toggle('winter',options.winter)
 let detail=0,watched=false,lastCut=0,hiddenAt=0,answer='',question=0,chatBusy=false
-let worldRev=0,renderedRev=-1,renderedPanel=null,peopleScope='alive'
+let worldRev=0,renderedRev=-1,renderedPanel=null,peopleScope='alive',lastRecap=null,relationMode='all',lastMinuteChime=-1
 function resume(then){
   if(shared){if(!paused&&syncShared()&&panel==='people')renderPeople();hud();return}
+  const before={time:w.time,pop:population(w),gold:w.gold,food:w.food,wood:w.wood}
   const n=syncTime(w,Date.now(),!!then&&options.away&&!paused)
-  if(n>0){worldRev++;toast('La villa avanzó '+n+' min durante tu ausencia.')}
+  if(n>0){
+    worldRev++
+    if(n>=15){lastRecap=buildRecap(w,before.time,n,before);open('recap')}
+    else toast('La villa avanzó '+n+' min durante tu ausencia.')
+  }
   if(panel==='people')renderPeople()
   if(panel==='chat'&&w.people[selected].bed)render()
   hud()
@@ -193,14 +202,17 @@ function citizenView(p) {
   const ai=p.source,m=mind(w,p)
   const canFollow=!p.bed&&!(p.jail>w.time)
   const canChat=active(w,p)&&!p.bed
-  return '<div class="face">'+face(p)+'<div><b>'+esc(person(p))+'</b><small>'+(p.age<18?'Infancia':jobs[p.job])+' · '+p.age+' años'+' · '+traits[p.trait]+'</small><small>'+place(p)+'</small></div></div>'+
+  const rank=p.age>=18?rankOf(p):null
+  return '<div class="face">'+face(p)+'<div><b>'+esc(person(p))+'</b><small>'+(p.age<18?'Infancia':jobs[p.job]+(rank?' · '+rank.name:''))+' · '+p.age+' años'+' · '+traits[p.trait]+'</small><small>'+place(p)+'</small></div></div>'+
     '<p class="note">'+status(p)+(ai?' · '+esc(p.source):'')+'</p>'+
     (p.dead?'<p>Su historia queda en el archivo de la villa.</p>':'<p class="balloon"><b>'+m.label+'</b><br>«'+esc(m.thought)+'»</p>'+
     (p.bed?button('home:'+p.address,'Ver vivienda','secondary'):(canFollow||canChat)?choices(...[canFollow?button('follow','Seguir'):'',canChat?button('chat','Conversar','secondary'):''].filter(Boolean)):'')+
+    (rank?'<div class="chips"><span class="chip gold">'+rank.name+'</span><span class="chip">'+(p.xp||0)+' exp.</span></div>'+(rank.next?meter('Progreso hacia siguiente grado',Math.round(((p.xp||0)/rank.next)*100),(p.xp||0)+' / '+rank.next,'#ffda78'):''):'')+
     '<p>Rutina nocturna · '+clock(bedtime(p))+' – '+clock(wakeTime(p))+'</p>'+
     '<p class="winterNote">❄ '+(p.bed==='asleep'?'En casa':p.layers===2?'Abrigo, gorro y bufanda':'Abrigo y bufanda')+' · '+hearth(w.homes[p.address])+'</p>'+
     meter('Frío acumulado',p.cold,p.cold+' %','#85dfff')+meter('Saciedad',p.full,p.full+' %','#ffca62')+meter('Energía',p.energy)+meter('Ánimo',p.mood,p.mood+' %','#c694fa')+
-    '<h3>Estado emocional</h3>'+[['Estrés',m.stress],['Soledad',m.loneliness],['Ambición',m.ambition],['Miedo',m.fear],['Duelo',m.grief],['Celos',m.jealousy]].filter(([,n],i)=>n||i<3).map(([label,n])=>meter(label,n,n+' %',label==='Ambición'?'#86ceff':'#fa987c')).join(''))+personal(p)+button('people','Ver todos los habitantes','secondary')+
+    '<h3>Estado emocional</h3>'+[['Estrés',m.stress],['Soledad',m.loneliness],['Ambición',m.ambition],['Miedo',m.fear],['Duelo',m.grief],['Celos',m.jealousy]].filter(([,n],i)=>n||i<3).map(([label,n])=>meter(label,n,n+' %',label==='Ambición'?'#86ceff':'#fa987c')).join('')+
+    '<h3>Reflexiones</h3>'+(p.reflections?.length?p.reflections.map(r=>'<p class="note">'+esc(r)+'</p>').join(''):'<p>Se formarán al final del día.</p>'))+personal(p)+choices(button('relations','Mapa de relaciones','secondary'),button('people','Ver todos los habitantes','secondary'))+
     '<h3>Preferencia política</h3>'+row(icon(policies[p.party][2]),policies[p.party][0],p.id===w.mayor?'Alcaldía':'Asamblea vecinal','politics')+
     (ties.length?'<h3>Amistades</h3>'+ties.map(id=>row(face(w.people[id]),esc(person(w.people[id])),'Afinidad del '+p.friends[id]+' %','person:'+id)).join(''):'')+
     '<h3>Recuerdos</h3>'+ (p.memories.map(([t,s])=>'<p><b>'+clock(t)+'</b> · '+esc(s)+'</p>').join('')||'<p>Aún no hay recuerdos.</p>')
@@ -208,7 +220,7 @@ function citizenView(p) {
 function politics(){
   const counts=tally(w),m=w.people[w.mayor]
   const current=w.policy===4?'Primera votación pendiente':policies[w.policy][0]
-  return button('inside:0','Entrar al ayuntamiento')+row(face(m),esc(person(m)),w.history.length?'Alcaldía · '+current:'Alcaldesa interina','person:'+m.id,'›')+
+  return choices(button('inside:0','Entrar al ayuntamiento'),button('board','Tablón vecinal','secondary'))+button('chronicle','Crónica y gráficas','secondary')+row(face(m),esc(person(m)),w.history.length?'Alcaldía · '+current:'Alcaldesa interina','person:'+m.id,'›')+
     '<h3>Asamblea ciudadana</h3><p>Cada día a las 12:00, los vecinos votan una medida y eligen representante entre sus partidarios. Influye su ánimo, su energía y cuántas amistades tienen.</p>'+
     policies.map(([name,desc],i)=>meter(parties[i]+' · '+name,100*counts[i]/Math.max(1,counts.reduce((a,b)=>a+b)),counts[i]+' votos',['#f6c883','#85d2a9','#9dbdff','#cf9fee'][i])+'<p>'+desc+'</p>').join('')+
     (w.time-w.lastVote>=360?button('vote','Convocar votación ahora'):'<p>La asamblea volverá a abrir dentro de '+(360-w.time+w.lastVote)+' minutos de la ciudad.</p>')+
@@ -265,12 +277,13 @@ function placeView(l){
     (q&&q.work?'<h3>Quién ha construido aquí</h3>'+Object.entries(q.builders).sort((a,b)=>b[1]-a[1]).map(([id,count])=>row(face(w.people[id]),esc(person(w.people[id])),Number(count)+(count===1?' turno':' turnos'),'person:'+Number(id))).join(''):'')+valleyLog(l.id)
 }
 function works(){
-  return button('vega','La Vega · Obras y actividades')+(w.current?project(w.current)+meter('Avance',w.current.work*100/w.current.need,w.current.work+' / '+w.current.need)+button('site:'+w.current.site,'Localizar obra'):'<p>'+(w.projects.length===sites.length?'Los solares del casco antiguo ya están ocupados.':'Los vecinos revisan los recursos para iniciar la siguiente obra cada tres horas.')+'</p>')+
+  return choices(button('vega','La Vega · Obras'),button('board','Tablón vecinal','secondary'))+(w.current?project(w.current)+meter('Avance',w.current.work*100/w.current.need,w.current.work+' / '+w.current.need)+button('site:'+w.current.site,'Localizar obra'):'<p>'+(w.projects.length===sites.length?'Los solares del casco antiguo ya están ocupados.':'Los vecinos revisan los recursos para iniciar la siguiente obra cada tres horas.')+'</p>')+
     '<p>La ciudad elige qué construir según los recursos disponibles y la política vigente. En el casco antiguo se completa como máximo un turno cada 45 minutos.</p>'+
     '<h3>Obras terminadas · '+w.projects.length+' de '+sites.length+'</h3>'+w.projects.slice().reverse().map(project).join('')
 }
 function economy(){
-  return choices(button('stores','Tiendas'),button('houses','Viviendas','secondary'))+row(icon(2),'Tesoro','Comercio, oficios y obras','',pretty(w.gold))+
+  return (w.visitor?button('visitor','★ '+esc(w.visitor.name)+' está en la plaza'):'')+
+  choices(button('stores','Tiendas'),button('houses','Viviendas','secondary'))+button('chronicle','Crónica y gráficas','secondary')+row(icon(2),'Tesoro','Comercio, oficios y obras','',pretty(w.gold))+
   row(icon(3),'Raciones','Cosechas, pesca y panadería','',pretty(w.food))+
   row(icon(4),'Madera','Carpintería y construcción','',pretty(w.wood))+
   '<h3>Bienestar medio</h3>'+['full','energy','mood'].map((k,i)=>meter(['Saciedad','Energía','Ánimo'][i],Math.round(w.people.filter(resident).reduce((s,p)=>s+p[k],0)/Math.max(1,population(w))))).join('')+
@@ -394,7 +407,7 @@ async function talkToResident(message,formEl){
 
 
 function settings(){
-  const speech=toggle('winter','Ambientación de Navidad','Alterna entre nieve navideña y el mapa de verano.')+toggle('snow','Nieve en el mapa','Activa los copos si tu dispositivo permite animaciones.')+toggle('bubbles','Voces y pensamientos','Muestra los diálogos y pensamientos en el mapa.')
+  const speech=toggle('winter','Ambientación de Navidad','Alterna entre nieve navideña y el mapa de verano.')+toggle('snow','Nieve en el mapa','Activa los copos si tu dispositivo permite animaciones.')+toggle('sound','Paisaje sonoro','Sonido ambiental suave generado en el navegador (río, campanas y estufa).')+toggle('bubbles','Voces y pensamientos','Muestra los diálogos y pensamientos en el mapa.')
   if(shared)return '<h3>Villa común · Observación</h3><p>Todos ven la misma historia. La ciudad se guarda a diario y recupera el tiempo transcurrido al abrirla. La pausa solo afecta a tu pantalla.</p><p>La red neuronal de Monteclaro toma decisiones cada diez minutos. Los vecinos siguen sus rutinas con la hora de Madrid.</p>'+button('switchVilla','Volver a mi partida editable')+speech+toggle('pins','Letreros','Señala las tiendas y los lugares de La Vega.')+toggle('names','Nombres','Muestra las etiquetas.')+toggle('night','Luz','Oscurece al anochecer.')
   return gemPanel()+'<h3>Inteligencia de los vecinos</h3>'+toggle('cloud','IA en la nube',state)+
     '<p>Una red neuronal de Monteclaro en Vercel elige actividades y preferencias en grupo cada 30 segundos. Si no responde, los vecinos siguen rutinas.</p>'+
@@ -410,14 +423,14 @@ function settings(){
     '<input type="file" id="importFile" accept="application/json" hidden>'+
     button('reset','Reiniciar ciudad','secondary danger')
 }
-const sections={vega:[8,'La Vega'],spot:[8,'Lugar de La Vega'],winter:[11,'Navidad en Monteclaro'],rooms:[11,'Interiores'],danger:[12,'Confirmar suceso'],create:[0,'Nuevo habitante'],manage:[13,'Editar la villa'],paper:[12,'El diario'],law:[0,'Justicia'],case:[12,'Expediente'],stores:[9,'Tiendas'],shop:[9,'Negocio'],houses:[11,'Viviendas'],home:[11,'Vivienda'],chat:[5,'Conversación'],edit:[13,'Editar vecino'],found:[9,'Nuevo negocio'],map:[8,'Mapa de Monteclaro'],people:[null,'Habitantes'],politics:[6,'Gobierno'],works:[7,'Obras'],economy:[9,'Economía'],person:[null,'Habitante'],events:[10,'Actividad'],settings:[14,'Ajustes'],reset:[11,'Reiniciar ciudad']}
+const sections={recap:[12,'Mientras no estabas'],relations:[5,'Relaciones y familia'],board:[12,'Tablón vecinal'],visitor:[8,'Visitante'],chronicle:[10,'Crónica y gráficas'],vega:[8,'La Vega'],spot:[8,'Lugar de La Vega'],winter:[11,'Navidad en Monteclaro'],rooms:[11,'Interiores'],danger:[12,'Confirmar suceso'],create:[0,'Nuevo habitante'],manage:[13,'Editar la villa'],paper:[12,'El diario'],law:[0,'Justicia'],case:[12,'Expediente'],stores:[9,'Tiendas'],shop:[9,'Negocio'],houses:[11,'Viviendas'],home:[11,'Vivienda'],chat:[5,'Conversación'],edit:[13,'Editar vecino'],found:[9,'Nuevo negocio'],map:[8,'Mapa de Monteclaro'],people:[null,'Habitantes'],politics:[6,'Gobierno'],works:[7,'Obras'],economy:[9,'Economía'],person:[null,'Habitante'],events:[10,'Actividad'],settings:[14,'Ajustes'],reset:[11,'Reiniciar ciudad']}
 function render() {
   if(!panel)return
   const body=$('content'),scroll=body.scrollTop
   const [id,title]=sections[panel]
   $('heading').innerHTML=(id===null?face(w.people[panel==='person'?selected:1]):icon(id))+title+(panel==='people'?' · '+population(w):'')
   if(panel==='people'){
-    body.innerHTML=button('create','+ Añadir habitante')+'<input type="search" id="search" placeholder="Buscar por nombre" aria-label="Buscar por nombre">'+
+    body.innerHTML=choices(button('create','+ Añadir habitante'),button('relations','Relaciones','secondary'))+'<input type="search" id="search" placeholder="Buscar por nombre" aria-label="Buscar por nombre">'+
       choices('<select id="scope" aria-label="Estado"><option value="alive">Vivos</option><option value="cold">Con frío</option><option value="jail">En prisión</option><option value="dead">Archivo (fallecidos)</option><option value="all">Todos</option></select>',
         '<select id="district" aria-label="Filtrar por barrio"><option value="-1">Todos los barrios</option>'+barrios.map(([name],i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select>')+
       '<div id="neighbors"></div>'
@@ -454,6 +467,8 @@ function render() {
     })
     if(panel!=='settings')body.insertAdjacentHTML('afterbegin','<div class="readMode">Villa común · Solo lectura '+button('switchVilla','Mi partida ›','')+'</div>')
   }
+  if(panel==='relations')drawRelations(body.querySelector('.graphCanvas'),w,selected,relationMode,id=>select(id))
+  if(panel==='chronicle')drawCharts(body.querySelector('.chartCanvas'),w.chronicle)
   if(panel==='spot'||panel==='vega')regionPreview(body.querySelector('.regionArt'),w,options.winter,panel==='spot'?places[detail]:null)
   if(panel==='winter')miniature(body.querySelector('.winterScene canvas'),true,options.winter)
   icons($('drawer'))
@@ -464,6 +479,7 @@ function render() {
 function changeSpeed(n){
   const wasPaused=paused
   paused=!n
+  sound.setEnabled(options.sound&&!paused&&!document.hidden)
   if(paused)halt()
   if(wasPaused&&!paused){if(shared){w=structuredClone(canonical);syncShared()}else syncTime(w,Date.now(),false);worldRev++;hud()}
   if(n&&speed!==n)toast('Velocidad al caminar · '+n+'× · Hora de Madrid')
@@ -480,7 +496,7 @@ function changeSpeed(n){
   $('live').classList.toggle('paused',paused)
   $('live').lastElementChild.textContent=paused?'En pausa':'En vivo'
 }
-const blocked=new Set('stoke soup save reset confirm vote edit create manage found rob murder simulate danger clue accuse rain gift crisis toggleShop deposit fire disconnect importSave'.split(' '))
+const blocked=new Set('stoke soup save reset confirm vote edit create manage found rob murder simulate danger clue accuse rain gift crisis toggleShop deposit fire disconnect importSave prioritize trade'.split(' '))
 function action(value){
   const [act,param]=value.split(':'),id=Number(param)
   if(shared&&blocked.has(act))return
@@ -533,6 +549,7 @@ function action(value){
   hud()
 }
 document.addEventListener('click',e=>{
+  if(options.sound&&!paused&&!document.hidden)sound.setEnabled(true)
   const btn=e.target.closest('button')
   if(btn?.dataset.action) action(btn.dataset.action)
   if(btn?.dataset.speed) changeSpeed(+btn.dataset.speed)
@@ -542,6 +559,7 @@ document.addEventListener('change',e=>{
   if(k){
     options[k]=e.target.checked
     if(k==='winter')document.body.classList.toggle('winter',options.winter)
+    if(k==='sound')sound.setEnabled(options.sound&&!paused&&!document.hidden)
     if(k==='cloud'){
       nextBrain=0
       state=options.cloud?'Conectando…':'Desactivada'
@@ -604,6 +622,11 @@ function frame(t) {
     const advanced=shared?syncShared():syncTime(w)
     if(advanced){
       worldRev++
+      const m=((w.time%1440)+1440)%1440
+      if((m===420||m===720)&&lastMinuteChime!==w.time){
+        lastMinuteChime=w.time
+        sound.chime(m===420?'dawn':'noon')
+      }
       if(!shared)save()
       hud()
       if(panel==='chat'&&w.people[selected].bed)render()
@@ -618,16 +641,17 @@ function frame(t) {
   if(t-lastPaint>1000/45) {draw(w,elapsed,options,realTime);lastPaint=t}
   if(t-lastInfo>900) {
     hud()
-    if(panel&&['spot','vega','winter','politics','works','person','economy','events','law','case','paper','stores'].includes(panel)&&(worldRev!==renderedRev||panel!==renderedPanel)&&!$('content').matches(':focus-within, :active')&&!$('content').querySelector('details[open]'))render()
+    sound.update(camera,w,$('room').open,options.winter)
+    if(panel&&['board','visitor','chronicle','spot','vega','winter','politics','works','person','economy','events','law','case','paper','stores'].includes(panel)&&(worldRev!==renderedRev||panel!==renderedPanel)&&!$('content').matches(':focus-within, :active')&&!$('content').querySelector('details[open]'))render()
     if($('room').open)refreshRoom(w,icons,false,options.winter)
     lastInfo=t
   }
 }
 if(!shared)checkSetup();icons();if(paused)changeSpeed(0);resume(savedAt)
-addEventListener('pagehide',()=>{halt();save()})
+addEventListener('pagehide',()=>{sound.setEnabled(false);halt();save()})
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden){halt();hiddenAt=paused?0:Date.now();save()}
-  else {resume(hiddenAt);hiddenAt=0;save()}
+  if(document.hidden){sound.setEnabled(false);halt();hiddenAt=paused?0:Date.now();save()}
+  else {sound.setEnabled(options.sound&&!paused);resume(hiddenAt);hiddenAt=0;save()}
 })
 ready.then(()=>{
   draw(w,0,options,0)
@@ -706,11 +730,15 @@ function caseView(c){
 function discussions(p){
   return w.talks.filter(t=>!p||[t.a,t.b].includes(p.id)).slice(0,6).map(t=>'<p class="balloon"><b>'+clock(t.time)+' · '+esc(w.people[t.a].name)+'</b> '+esc(t.subject)+'</p><p class="balloon"><b>'+esc(w.people[t.b].name)+'</b> '+esc(t.answer)+'</p>').join('')
 }
+function festivalCard(){
+  const f=festival(w)
+  return '<div class="taskCard'+(f.active?' priority':'')+'"><b>'+esc(f.dayName)+' · '+esc(f.name)+'</b><small>'+(f.active?'En curso ahora':'Calendario semanal')+'</small><p>'+esc(f.desc)+'</p></div>'
+}
 function winterPanel(){
   const homes=households(w),warm=homes.filter(heated).length
   const cold=w.people.filter(p=>resident(p)&&p.cold>=40)
   const guests=diners(w).length
-  return '<div class="winterScene"><canvas width="710" height="232"></canvas><small>❄ '+(storm(w.time)?'Helada intensa':'Invierno en la villa')+'</small><strong>'+temperature(w.time)+' °C</strong><span>Plaza Mayor · '+clock(w.time)+'</span></div>'+
+  return festivalCard()+'<div class="winterScene"><canvas width="710" height="232"></canvas><small>❄ '+(storm(w.time)?'Helada intensa':'Invierno en la villa')+'</small><strong>'+temperature(w.time)+' °C</strong><span>Plaza Mayor · '+clock(w.time)+'</span></div>'+
     '<div class="forecast">'+forecast(w.time).map(({time,degrees},i)=>'<div>'+(i?clock(time):'Ahora')+'<b>'+degrees+'°</b></div>').join('')+'</div>'+
     '<p>Previsión simulada para las próximas 12 horas. Los vecinos se abrigan y acortan sus paseos. Al llegar al 65 % de frío buscan refugio en su siguiente decisión.</p>'+
     '<h3>Estufas encendidas · '+warm+' de '+homes.length+'</h3>'+
@@ -723,7 +751,75 @@ function winterPanel(){
     '<h3>Visitar los hogares</h3>'+homes.map(h=>row(icon(11),propertyName(h),hearth(h),'inside:'+(1+w.shops.length+h.id),'›')).join('')+
     toggle('snow','Nieve en el mapa','Mostrar copos en movimiento.')
 }
+function recapPanel(){
+  const r=lastRecap||buildRecap(w,w.time-720,720)
+  const sign=n=>n>0?'+'+n:String(n)
+  return '<p class="note">Resumen de los últimos '+pretty(r.minutes)+' minutos en Monteclaro · '+r.temp+' °C ahora.</p>'+
+    (r.deltas?'<div class="chips"><span class="chip">Vecinos '+sign(r.deltas.pop)+'</span><span class="chip gold">Oro '+sign(r.deltas.gold)+'</span><span class="chip">Raciones '+sign(r.deltas.food)+'</span><span class="chip">Madera '+sign(r.deltas.wood)+'</span></div>':'')+
+    festivalCard()+
+    (r.visitor?button('visitor','★ '+esc(r.visitor.name)+' · '+esc(r.visitor.role)):'')+
+    '<p>Encargos completados hoy: <b>'+r.boardDone+'</b></p>'+
+    '<h3>Sucesos destacados</h3>'+(r.highlights.map(e=>button(e.link||(e.who!=null?'person:'+e.who:'events'),'<time>D'+(1+Math.floor(e.time/1440))+' · '+clock(e.time)+'</time>'+icon(e.icon)+'<span>'+esc(e.text)+'</span>','entry')).join('')||'<p>No hubo incidentes destacados durante tu ausencia.</p>')+
+    choices(button('paper','Abrir el diario','secondary'),button('board','Tablón vecinal','secondary'))
+}
+function relationsPanel(){
+  const couples=[],strong=[],tensions=[]
+  for(const p of w.people){
+    if(p.partner!=null&&p.partner>p.id&&w.people[p.partner])couples.push([p,w.people[p.partner]])
+    if(!p.dead&&p.rival!=null&&w.people[p.rival]&&!w.people[p.rival].dead)tensions.push([p,w.people[p.rival]])
+    if(!p.dead)for(const [idStr,val] of Object.entries(p.friends||{})){
+      const id=Number(idStr)
+      if(id>p.id&&val>=45&&w.people[id]&&!w.people[id].dead)strong.push([p,w.people[id],val])
+    }
+  }
+  strong.sort((a,b)=>b[2]-a[2])
+  const modeBtn=(m,lbl)=>button('relMode:'+m,lbl,relationMode===m?'primary':'secondary')
+  return '<div class="choices">'+modeBtn('all','Todas')+modeBtn('family','Familia')+modeBtn('social','Amistades')+'</div>'+
+    '<canvas class="graphCanvas" width="360" height="300" aria-label="Mapa de relaciones de Monteclaro"></canvas>'+
+    '<div class="legend"><span><b class="dot" style="background:#ffda78"></b>Pareja</span><span><b class="dot" style="background:#7cc9ff"></b>Familia</span><span><b class="dot" style="background:#89e1ae"></b>Amistad</span><span><b class="dot" style="background:#ff8b7b"></b>Rivalidad</span></div>'+
+    '<p>Pulsa un círculo en el mapa para abrir la ficha del habitante.</p>'+
+    '<h3>Parejas y familias · '+couples.length+'</h3>'+(couples.map(([a,b])=>row(face(a),esc(a.name+' y '+b.name),a.marriedAt?'Matrimonio':'Pareja','person:'+a.id,'›')).join('')||'<p>Aún no hay parejas formadas.</p>')+
+    '<h3>Amistades fuertes</h3>'+(strong.slice(0,6).map(([a,b,v])=>row(face(a),esc(a.name+' y '+b.name),'Afinidad del '+v+' %','person:'+a.id,'›')).join('')||'<p>Las amistades se irán fortaleciendo con las charlas.</p>')+
+    (tensions.length?'<h3>Tensiones</h3>'+tensions.map(([a,b])=>row(face(a),esc(a.name+' ↔ '+b.name),'Celos activos','person:'+a.id,'›')).join(''):'')
+}
+function boardPanel(){
+  initVida(w)
+  const b=w.board
+  return festivalCard()+'<p>Prioriza un encargo diario para orientar sin microgestionar a los vecinos que estén libres. Cada encargo cumplido aporta +5 de ánimo a los vecinos despiertos.</p>'+
+    '<p class="note">Encargos completados acumulados: <b>'+(b.completed||0)+'</b></p>'+
+    b.tasks.map(t=>{
+      const pct=Math.round(t.progress*100/Math.max(1,t.target)),isPri=b.priority===t.id
+      return '<div class="taskCard'+(isPri?' priority':'')+'"><b>'+(t.done?'✓ ':'')+esc(t.title)+'</b>'+
+        '<small>'+(t.done?'Completado':isPri?'Priorizado por ti':'En marcha')+'</small>'+
+        meter('Progreso',pct,t.progress+' / '+t.target,t.done?'var(--mint)':isPri?'#ffda78':'#86ceff')+
+        (t.done||shared?'':button('prioritize:'+t.id,isPri?'Quitar prioridad':'Priorizar este encargo',isPri?'secondary':'primary'))+'</div>'
+    }).join('')+button('chronicle','Ver crónica y gráficas','secondary')
+}
+function visitorPanel(){
+  const v=w.visitor
+  if(!v)return '<p>Ahora mismo no hay visitantes en la Plaza Mayor. Cada dos días (y todos los sábados) llega un viajero por el puente a las 09:30.</p>'+button('paper','Volver al diario','secondary')
+  const left=Math.max(0,2-(v.trades||0))
+  return '<div class="face">'+face(v)+'<div><b>'+esc(v.name)+'</b><small>'+esc(v.role)+'</small><small>En la plaza hasta las '+clock(v.until)+'</small></div></div>'+
+    (v.note?'<p class="note">'+esc(v.note)+'</p>':'<p>Ha cruzado el puente para visitar Monteclaro y saludar a los vecinos.</p>')+
+    button('locateVisitor','Localizar en el mapa','secondary')+
+    (v.kind==='merchant'?'<h3>Trueques disponibles · '+left+'/2</h3>'+
+      (left?choices(button('trade:wood','25 rac. → 15 madera'),button('trade:gold','25 rac. → 30 oro','secondary'),button('trade:buyWood','30 oro → 18 madera','secondary')):'<p>Ya has realizado los dos trueques de esta visita.</p>'):'')+
+    button('paper','Volver al diario','secondary')
+}
+function chroniclePanel(){
+  initVida(w)
+  const rows=(w.chronicle||[]).slice().reverse()
+  return '<canvas class="chartCanvas" width="360" height="270" aria-label="Gráficas históricas de Monteclaro"></canvas>'+
+    button('exportPostcard','Descargar postal (TXT)','secondary')+
+    '<h3>Registro diario · '+rows.length+' días</h3>'+
+    (rows.slice(0,12).map(r=>row(icon(12),'Día '+r.day+' · '+r.pop+' vecinos','Oro '+pretty(r.gold)+' · Rac. '+pretty(r.food)+' · Mad. '+pretty(r.wood)+' · Mín '+r.minTemp+'°')).join('')||'<p>Sin registros aún.</p>')
+}
 function extension(type){
+  if(type==='recap')return recapPanel()
+  if(type==='relations')return relationsPanel()
+  if(type==='board')return boardPanel()
+  if(type==='visitor')return visitorPanel()
+  if(type==='chronicle')return chroniclePanel()
   if(type==='winter')return winterPanel()
   const p=w.people[selected]
   if(type==='rooms')return '<p>Entra en un edificio y toca los objetos para explorar. Elige a un vecino para conocer su historia.</p>'+rooms(w).map((r,i)=>row(icon(r.home?11:r.shop?9:6),esc(r.title),esc(r.note),'inside:'+i,'›')).join('')
@@ -760,7 +856,9 @@ function extension(type){
     '<h3>Prisión</h3>'+(w.people.filter(q=>q.jail>w.time).map(q=>relative(q.id,'Sale el día '+(1+Math.floor(q.jail/1440))+' a las '+clock(q.jail))).join('')||'<p>Sin reclusos.</p>')
   if(type==='danger')return '<p>Un vecino adulto de esta partida morirá permanentemente. La guardia abrirá un caso y sus bienes pasarán a sus herederos.</p>'+button('simulate','Confirmar suceso')+button('law','Cancelar','secondary')
   if(type==='case')return caseView(w.cases.find(c=>c.id===detail))
-  if(type==='paper')return button('vega','La Vega · Crónica y cámara','secondary')+'<div class="gazette"><h3>La Voz de Monteclaro</h3><time>Día '+day(w)+' · '+population(w)+' vecinos · '+w.shops.length+' negocios</time>'+
+  if(type==='paper')return (w.visitor?button('visitor','★ '+esc(w.visitor.name)+' está en la plaza'):'')+
+    festivalCard()+choices(button('recap','Resumen reciente','secondary'),button('board','Tablón vecinal','secondary'),button('relations','Relaciones','secondary'),button('chronicle','Crónica y gráficas','secondary'))+
+    button('vega','La Vega · Crónica y cámara','secondary')+'<div class="gazette"><h3>La Voz de Monteclaro</h3><time>Día '+day(w)+' · '+population(w)+' vecinos · '+w.shops.length+' negocios</time>'+
     w.news.slice(0,8).map(e=>button(e.link||(e.who!=null?'person:'+e.who:'events'),'<time>Día '+(1+Math.floor(e.time/1440))+' · '+clock(e.time)+'</time>'+esc(e.text),'')).join('')+
     '</div>'+button('watch','▶ Modo espectador')+button('events','Toda la actividad','secondary')+'<h3>Voces de la plaza</h3>'+discussions()
   if(type==='manage')return '<p>La villa comienza con 12 habitantes. Crece con los nacimientos y los vecinos que añadas, hasta 60 personas.</p>'+
@@ -835,13 +933,14 @@ document.addEventListener('change',e=>{
       const incoming=data?.world
       if(incoming?.version!==5||!Array.isArray(incoming.people)||!incoming.people.length||incoming.people.length>300||
          !Array.isArray(incoming.homes)||!incoming.homes.length||!Array.isArray(incoming.shops)||!Number.isFinite(incoming.time))throw Error('Formato inválido')
-      updateTown(incoming);prepare(incoming);forgetPlans(incoming);disconnect();stopFollow()
+      updateTown(incoming);prepare(incoming);initVida(incoming);forgetPlans(incoming);disconnect();stopFollow()
       w=incoming
       if(data.options&&typeof data.options==='object'){
-        for(const k of ['names','night','cloud','pins','away','bubbles','snow','winter']){
+        for(const k of ['names','night','cloud','pins','away','bubbles','snow','winter','sound']){
           if(typeof data.options[k]==='boolean')options[k]=data.options[k]
         }
         document.body.classList.toggle('winter',options.winter)
+        sound.setEnabled(options.sound&&!paused&&!document.hidden)
       }
       worldRev++;save();nextBrain=0;render();hud()
       toast('Partida importada')
@@ -876,9 +975,48 @@ async function ask(id){
     save()
   }catch{if(question===seq)box.textContent='La IA no ha respondido. Vuelve a intentarlo.'}
 }
-function handle(act,id){
+function handle(act,id,param){
   const s=w.shops[detail],c=w.cases.find(c=>c.id===detail)
   if(['case','shop','home'].includes(act)){detail=id;open(act)}
+  else if(act==='relMode'){relationMode=['all','family','social'].includes(param)?param:'all';render();return true}
+  else if(act==='prioritize'){
+    const next=w.board?.priority===param?null:param
+    prioritizeTask(w,next)
+    toast(next?'Encargo priorizado en el tablón':'Prioridad retirada')
+    render()
+  }
+  else if(act==='trade'){
+    const res=tradeVisitor(w,param)
+    toast(res.msg)
+    if(res.ok)sound.chime('task')
+    render()
+  }
+  else if(act==='locateVisitor'){
+    if(!w.visitor)return true
+    go(w.visitor.x,w.visitor.y,1.6);open(null);toast(w.visitor.name)
+    return true
+  }
+  else if(act==='exportPostcard'){
+    const f=festival(w)
+    const lines=[
+      'MONTECLARO · POSTAL DEL DÍA '+day(w),
+      'Hora de Madrid: '+clock(w.time)+' · Temperatura: '+temperature(w.time)+' °C',
+      'Población: '+population(w)+' · Oro: '+w.gold+' · Raciones: '+w.food+' · Madera: '+w.wood,
+      'Calendario: '+f.dayName+' — '+f.name,
+      w.visitor?'Visitante: '+w.visitor.name+' ('+w.visitor.role+')':'Visitante: ninguno',
+      '',
+      'ÚLTIMAS NOTICIAS:',
+      ...w.news.slice(0,8).map(e=>'- D'+(1+Math.floor(e.time/1440))+' '+clock(e.time)+' · '+e.text)
+    ]
+    const blob=new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'})
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(blob)
+    a.download='monteclaro-postal-dia-'+day(w)+'.txt'
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+    toast('Postal descargada')
+    return true
+  }
   else if(act==='disconnect'){disconnect();render()}
   else if(act==='ask'){ask(id);return true}
   else if(act==='watch'){open(null);watched=true;cut(performance.now())}

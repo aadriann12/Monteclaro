@@ -245,16 +245,37 @@ export function draw(world,phase,options,t) {
       u=other.u+size*.57
     }
     const bob=p.route.length && !reduce ? Math.abs(Math.sin(.25*(p.walking+phase*p.pace)))*size*.082:0
+    const s=p.age<18?size*.78:size
     const focus=c.selected===p.id||p.id===c.follow||pointer===p.id
     ctx.beginPath()
-    ctx.ellipse(u,v,size*.37,size*.103,0,0,2*Math.PI)
+    ctx.ellipse(u,v,s*.37,s*.103,0,0,2*Math.PI)
     ctx.fillStyle=focus?'#fff2a1':'rgba(55,30,18,.44)'
     ctx.fill()
     if(focus) {ctx.strokeStyle='#faaf2f';ctx.lineWidth=2;ctx.stroke()}
-    sprite(sprites,p.avatar,u,v+1-bob,Math.round(size*.92),Math.round(size))
-    if(winter)scarf(ctx,p,u,v+1-bob,size)
-    targets.push({x:u,y:v-size*.46,r:Math.max(12,size*.46),id:p.id})
+    sprite(sprites,p.avatar,u,v+1-bob,Math.round(s*.92),Math.round(s))
+    if(winter)scarf(ctx,p,u,v+1-bob,s)
+    targets.push({x:u,y:v-s*.46,r:Math.max(12,s*.46),id:p.id})
     drawn.push({u,v,p,focus})
+  }
+  const v=world.visitor
+  if(v&&v.x>=left-26&&v.y>=top-12&&v.x<left+width/z+26&&v.y<top+height/z+48){
+    const dest=points[v.route?.[0]]
+    let vx=v.x,vy=v.y
+    if(dest){
+      const dx=dest[0]-v.x,dy=dest[1]-v.y
+      const step=phase*Math.min(1,(v.pace||4.2)/(Math.hypot(dx,dy)||1))
+      vx+=dx*step;vy+=dy*step
+    }
+    const [vu,vv]=screen(vx,vy)
+    const bob=v.route?.length&&!reduce?Math.abs(Math.sin(.25*(v.walking+phase*(v.pace||4.2))))*size*.082:0
+    ctx.beginPath()
+    ctx.ellipse(vu,vv,size*.44,size*.14,0,0,2*Math.PI)
+    ctx.fillStyle='rgba(255,218,120,.72)'
+    ctx.fill()
+    ctx.strokeStyle='#d49739';ctx.lineWidth=2;ctx.stroke()
+    sprite(sprites,v.avatar,vu,vv+1-bob,Math.round(size*.96),Math.round(size*1.04))
+    if(!overview)tag(vu,vv-size-10,'★ '+v.name.split(' ')[0],true)
+    targets.push({x:vu,y:vv-size*.46,r:Math.max(14,size*.5),action:'visitor'})
   }
   const time=world.time%1440
   if(options.night){

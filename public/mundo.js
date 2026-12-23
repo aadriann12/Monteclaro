@@ -1,4 +1,5 @@
 import {initVega,excursion,finishTrip,tripStatus} from './vega.js'
+import {initVida,vidaTick,walkVisitor,boardBoost,advanceBoard,gainXp,rankOf,childStep,festival} from './vida.js'
 import {prepare,winterMinute,needWarmth,storm,soup} from './invierno.js'
 import {mind} from './mente.js'
 import {resting,syncMadrid} from './reloj.js'
@@ -80,6 +81,7 @@ export function newWorld(seed=5102,minute=590) {
   for(const p of w.people)if(!p.bed&&p.id%3!==0)decide(w,p)
   encounter(w)
   initVega(w)
+  initVida(w)
   return w
 }
 export function createCitizen(w,{area=1,addr,name,last,avatar,job,trait,age,coins,goal,honesty,temper,party,story,secret}={}){
@@ -145,7 +147,9 @@ function decide(w,p) {
   else if(emotion.need!=null&&p.action!==emotion.need)a=emotion.need
   else if(a===null&&emotion.ambition>=70&&p.action!==0)a=0
   else if(a===null) {
-    if(p.full<46 && w.food) a=1
+    const nudge=boardBoost(w,p)
+    if(nudge!=null&&rand(w)<.55) a=nudge
+    else if(p.full<46 && w.food) a=1
     else if(w.current && (p.job===5 || rand(w)<.045)) a=4
     else a=pick(w,[0,0,0,3,5,p.mood<65?3:5])
   }
@@ -188,6 +192,10 @@ function eat(w,p,onRoad=false) {
   const subsidy=w.policy===0&&w.gold>0
   if(subsidy) w.gold--
   if(onRoad||!buy(w,p))w.food--
+  else{
+    advanceBoard(w,'trade',1)
+    if(festival(w).id==='market'&&festival(w).active)p.mood=limit(p.mood+2)
+  }
   p.full=limit(p.full+(subsidy?72:54))
   memory(w,p,(onRoad?'Tomé una ración de viaje en ':'Comí en ')+barrios[barrio(p.x,p.y)][0]+'.')
 }
@@ -197,8 +205,9 @@ function bond(w,p) {
   const other=candidates.find(q=>meeting&&[meeting.a,meeting.b].includes(q.id))??candidates[0]
   if(!other) return
   p.friends[other.id]=other.friends[p.id]=Math.min(100,(p.friends[other.id]||0)+10)
-  p.mood=limit(p.mood+9)
-  other.mood=limit(other.mood+7)
+  const sundayBonus=festival(w).id==='sunday'&&festival(w).active?4:0
+  p.mood=limit(p.mood+9+sundayBonus)
+  other.mood=limit(other.mood+7+sundayBonus)
   const meal=p.action===1&&other.action===1&&w.food>0&&!other.served
   if(meal) {eat(w,other);other.served=true}
   chat(w,p,other)
@@ -230,7 +239,14 @@ function finish(w,p) {
       const pay=[0,1,3].includes(p.job) ? ['food',portions,3,'consiguió '+portions+' raciones.'] :
         p.job===2 ? ['wood',4,4,'cortó 4 de madera.'] :
         ['gold',p.job===4&&w.policy===1?6:3,2,p.job===7?'tocó en la calle.':p.job===6?'forjó herramientas.':'terminó su jornada.']
+      gainXp(w,p,jobs,1)
+      const rank=rankOf(p).level
+      const bonus=rank>=2?1:rank===1&&((p.xp||0)%2===0)?1:0
+      pay[1]+=bonus
+      if(pay[0]==='food')pay[3]='consiguió '+pay[1]+' raciones.'
+      else if(pay[0]==='wood')pay[3]='cortó '+pay[1]+' de madera.'
       w[pay[0]]+=pay[1]
+      advanceBoard(w,pay[0]==='wood'?'wood':pay[0]==='food'?'food':'trade',pay[1])
       wage(w,p)
       p.energy=limit(p.energy-5)
       memory(w,p,'Aporté '+pay[1]+({food:' raciones',wood:' de madera',gold:' monedas'})[pay[0]]+'.')
@@ -245,16 +261,22 @@ function finish(w,p) {
       } else p.mood=limit(p.mood-8)
       break
     case 2:p.energy=limit(p.energy+62);memory(w,p,'Descansé en casa.');break
-    case 3:p.mood=limit(p.mood+6);bond(w,p);break
+    case 3:p.mood=limit(p.mood+6);bond(w,p);advanceBoard(w,'social',1);break
     case 4:
       if(w.current&&w.current.site===p.site&&p.node===sites[p.site].node&&!(w.current.nextShift>w.time)){
         w.current.work++
         w.current.nextShift=w.time+45
+        advanceBoard(w,'build',1)
         memory(w,p,'Ayudé en la obra de '+structures[w.current.type][0]+'.')
         if(w.current.work>=w.current.need) complete(w)
       }
       break
-    case 5:buy(w,p);p.mood=limit(p.mood+(w.policy===3?15:3));break
+    case 5:
+      if(buy(w,p)){
+        advanceBoard(w,'trade',1)
+        if(festival(w).id==='market'&&festival(w).active)p.mood=limit(p.mood+2)
+      }
+      p.mood=limit(p.mood+(w.policy===3?15:3));break
   }
   decide(w,p)
 }
@@ -345,6 +367,7 @@ export function syncTime(w,ms=Date.now(),simulate=true){
 
 // El paso de los vecinos es independiente de los minutos del reloj.
 export function walk(w,steps=1){
+  walkVisitor(w,steps)
   for(const p of w.people){
     if(!resident(p)||p.jail>w.time||!p.route.length)continue
     let remaining=steps*p.pace
@@ -372,6 +395,7 @@ export function tick(w,visible=false) {
   const minute=w.time%1440
   societyTick(w,parent=>createCitizen(w,{addr:parent.address,area:barrio(parent.x)}))
   winterMinute(w,news)
+  vidaTick(w,jobs)
   if(minute===1230&&w.food>=population(w)*3)soup(w,news)
   if(minute===1350)log(w,15,'Son las 22:30. Los vecinos empiezan a volver a casa.')
   if(minute===360)log(w,1,'Son las 06:00. Los primeros vecinos se despiertan.')
@@ -394,6 +418,7 @@ export function tick(w,visible=false) {
       continue
     }
     if(!active(w,p)){
+      if(p.age<18&&!(p.jail>w.time)){childStep(w,p);continue}
       p.action=2;p.energy=90;p.full=75
       continue
     }
@@ -414,6 +439,7 @@ export function tick(w,visible=false) {
 // Conserva las calles y los habitantes de las partidas previas al añadir La Vega.
 export function updateTown(w){
   initVega(w)
+  initVida(w)
   for(const entry of [...w.events,...w.news]){
     entry.text=entry.text.replace(/^Abre el mercado de [A-Z][a-z]+\./,'Abre el mercado de Monteclaro.').replace(/^Amanece en [A-Z][a-z]+\./,'Amanece en Monteclaro.')
   }

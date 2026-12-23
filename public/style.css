@@ -353,3 +353,14 @@ body:has(#drawer:not([hidden])) #east{display:none}
 @media(max-width:555px){#east{top:120px}#east i{width:18px;height:18px}#crossing i{display:none}}
 @media(max-height:670px){#east{top:170px}}
 @media(max-height:520px){#east{top:86px}#east i{display:none}}
+/* Vida vecinal, relaciones y crónica */
+.graphCanvas,.chartCanvas{width:100%;display:block;border-radius:9px;background:#111b2a;border:1px solid var(--line);margin:8px 0}
+.legend{display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--dim);margin:6px 0 10px}
+.legend span{display:inline-flex;align-items:center;gap:4px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;background:#ffffff12;border:1px solid var(--line);font-size:12px;font-weight:800;color:var(--paper)}
+.chip.gold{color:var(--gold);border-color:#ffda7855}
+.taskCard{padding:10px;border-radius:9px;background:#ffffff08;border:1px solid var(--line);margin:8px 0}
+.taskCard.priority{border-color:var(--gold)}
+.taskCard p{margin:4px 0 8px}

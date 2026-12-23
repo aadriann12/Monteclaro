@@ -163,6 +163,7 @@ function objects(w,r){
     [84,17,'Turnos', 'Titular · '+name(w.people[s.owner])+'. Plantilla · '+(s.staff.map(id=>w.people[id].name).join(', ')||'sin empleados')]]
   return [
     [16,17,'Actas',w.history.length?'Última medida elegida · '+policies[w.history[0].winner][0]:'La primera asamblea se celebrará a las 12:00.'],
+    [33,30,'Tablón vecinal',w.board?.tasks?.length?w.board.tasks.map(t=>(t.done?'✓ ':'• ')+t.title+' ('+t.progress+'/'+t.target+')').join(' · '):'Sin encargos publicados aún.'],
     [50,44,'Presidencia','Alcaldía · '+name(w.people[w.mayor])+'. Se vota todos los días a las 12:00.'],
     [84,17,'Tesorería',w.gold+' monedas públicas. Impuesto por compra de '+w.taxes+' monedas.']]
 }

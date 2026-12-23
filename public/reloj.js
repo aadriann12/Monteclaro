@@ -21,6 +21,10 @@ function realign(w,delta){
   if(w.drought>old)w.drought+=delta
   w.lastVote+=delta
   if(w.current?.nextShift>old)w.current.nextShift+=delta
+  if(w.visitor){
+    w.visitor.arrived+=delta
+    w.visitor.until+=delta
+  }
   if(w.vega){
     for(const key of ['nextVisit','nextBuild','ripe','regrow'])if(w.vega[key]>old)w.vega[key]+=delta
   }
@@ -50,6 +54,7 @@ export function syncMadrid(w,ms,simulate,tick,alignSleep){
   // Para ausencias largas se procesa solo el último día. El primer enlace
   // del reloj respeta el historial de las partidas que usaban tiempo ficticio.
   const start=count?madrid((instant-count)*60000):wall
+  w.calendarStart??=Math.floor(start/1440)-Math.floor(w.time/1440)
   const diff=start%1440-w.time%1440
   const repeatedHour=!first&&elapsed>=0&&elapsed<60&&diff<0&&diff>=-60
   const jump=repeatedHour?diff:(diff+1440)%1440

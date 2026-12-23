@@ -1,5 +1,6 @@
 import {nearest,path} from './calles.js'
 import {news,record,awake} from './sociedad.js'
+import {advanceBoard,gainXp} from './vida.js'
 
 export const places=[
   ['Laguna Azul',2330,365,3,'Pesca de orilla','Pescar aporta raciones. Los pescadores con experiencia consiguen más.'],
@@ -78,6 +79,7 @@ export function finishTrip(w,p){
     const q=v.lots[id-2]
     if(q.work%8===0){w.wood-=6;w.gold-=12}
     q.work++;q.builders[p.id]=(q.builders[p.id]||0)+1
+    advanceBoard(w,'build',1)
     v.nextBuild=w.time+interval
     if(q.work===shifts){
       q.end=w.time
@@ -89,24 +91,28 @@ export function finishTrip(w,p){
   if(id!==4)v.visits[id]++
   const tool=v.tools>0&&id<2
   if(tool)v.tools--
+  if(id<4)gainXp(w,p,null,1)
   if(id===0){
     p.fishing=(p.fishing||0)+1
     const catchSize=1+Number(p.job===3||p.fishing>=4)+Number(tool)
     w.food+=catchSize
+    advanceBoard(w,'food',catchSize)
     note(w,p,id,'Pesqué en la laguna y traje '+(catchSize===1?'una ración.':catchSize+' raciones.'))
   }else if(id===1){
     const logs=tool?5:3
     w.wood+=logs;w.food++;v.regrow=w.time+55
+    advanceBoard(w,'wood',logs)
     note(w,p,id,'Recogí '+logs+' de madera y una ración de moras.')
   }else if(id===2){
     p.lessons=(p.lessons||0)+1
     const made=p.lessons>=3?2:1
     v.tools+=made
+    advanceBoard(w,'tools',made)
     note(w,p,id,'Completé la lección '+p.lessons+' y fabriqué '+(made===1?'una herramienta.':'dos herramientas.'))
   }else if(id===3){
     if(!v.crop){v.crop=1;note(w,p,id,'Sembré hortalizas. Hace falta regarlas.')}
     else if(v.crop===1){v.crop=2;v.ripe=w.time+240;note(w,p,id,'Regué los brotes. Madurarán en cuatro horas.')}
-    else if(w.time>=v.ripe){v.crop=0;w.food+=12;note(w,p,id,'Recogí 12 raciones del invernadero.',true)}
+    else if(w.time>=v.ripe){v.crop=0;w.food+=12;advanceBoard(w,'food',12);note(w,p,id,'Recogí 12 raciones del invernadero.',true)}
   }else{
     const group=present(w,4).filter(q=>!q.route.length&&q.node===l.node)
     if(!group.length||v.concert===Math.floor(w.time/1440))return

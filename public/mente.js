@@ -32,7 +32,10 @@ export function mind(w,p){
   let label='En calma',thought=p.idea||intentions[p.action],need=null
   if(p.bed){label='En descanso';thought='Mañana será otro día.'}
   else if(p.jail>t){label='En prisión';thought='Cuento los días para volver a casa.'}
-  else if(p.age<18){label='En familia';thought='¿Cuándo iremos a la plaza?'}
+  else if(p.age<18){
+    if(p.action===5&&(p.route.length||p.node!==p.home)){label='Jugando';thought='¡Qué divertido pasear por la plaza!'}
+    else{label='En familia';thought='¿Cuándo iremos a la plaza?'}
+  }
   else if(p.full<=22){label='Hambre';thought='Tengo que comer algo cuanto antes.';need=1}
   else if(p.cold>=65){label='Mucho frío';thought=w.homes[p.address]?.heat?'Necesito volver a casa y sentarme junto al fuego.':'Voy a refugiarme en casa. Nos falta leña.';need=2}
   else if(p.energy<=18){label='Agotamiento';thought='Necesito recuperar fuerzas.';need=2}
@@ -87,6 +90,7 @@ export function conversation(w,p,q){
   if(a.loneliness>=65)return ['¡'+q.name+'! Qué ganas tenía de verte.','Vamos a sentarnos un rato. ¿Cómo estás?']
   if(b.need===1||p.action===1)return ['¿Compartimos mesa, '+q.name+'?','Sí, yo me siento junto a la ventana.']
   if(p.partner===q.id)return ['¿Cenamos juntos esta noche?','Te espero en casa después del trabajo.']
+  if(p.reflections?.length&&(Math.floor(w.time/11)+p.id)%5===0)return ['Últimamente pienso mucho en el pueblo.',p.reflections[0]]
   const choices=[
     ['¿Nos vemos en el árbol al anochecer?','¡Sí! Llevaré chocolate caliente.'],
     ['Esta noche va a helar. ¿Te queda leña?',w.homes[q.address]?.heat?'Sí, en casa ya está encendida la estufa.':'Me hace falta. ¿Vamos a buscar un poco?'],

@@ -14,7 +14,8 @@ export function snapshot(w,people){
     return [p.name,p.age+' años',jobs[p.job],traits[p.trait],mind(w,p).label,goals[p.goal],parties[p.party],
       p.coins+' monedas','saciedad/energía/ánimo '+[p.full,p.energy,p.mood].join('/'),
       p.cold>=25?'frío '+p.cold+'%':'',w.homes[p.address]?.heat?'casa cálida':'casa sin leña',
-      partner?'pareja '+partner.name:'',p.story?.slice(0,86),p.secret?'Secreto: '+p.secret.slice(0,58):'',
+      partner?'pareja '+partner.name:'',p.reflections?.[0]?'Opinión: '+p.reflections[0]:'',
+      p.story?.slice(0,86),p.secret?'Secreto: '+p.secret.slice(0,58):'',
       'Recuerdo: '+memory.slice(0,88)].filter(Boolean).join(' · ').slice(0,420)
   })}
 }
