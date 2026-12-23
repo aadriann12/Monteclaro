@@ -22,7 +22,7 @@ export function present(w,{home:h,shop:s}){
   })
 }
 // Coordenadas de la escena en píxeles de la ilustración original.
-function paint(canvas,r,night){
+function paint(canvas,r,night,winter=true){
   const c=canvas.getContext('2d')
   const box=(x,y,w,h,color)=>{c.fillStyle=color;c.fillRect(x,y,w,h)}
   const dark='#402837',wood='#864435',oak='#bf7143',sun='#f6b95e',milk='#ffedb9'
@@ -147,7 +147,7 @@ function paint(canvas,r,night){
     plant(213,101)
   }
   if(!hall)plant(83,61)
-  indoor(c,home,heated(home))
+  indoor(c,home,heated(home),winter)
   if(night)box(0,0,256,140,'#211d5633')
 }
 function objects(w,r){
@@ -167,7 +167,7 @@ function objects(w,r){
     [84,17,'Tesorería',w.gold+' monedas públicas. Impuesto por compra de '+w.taxes+' monedas.']]
 }
 let current,object=-1,last,latest
-export function visit(w,i,icons){
+export function visit(w,i,icons,winter=true){
   const el=document.getElementById('room')
   const list=rooms(w),n=list.length
   current=list[(i+n)%n];object=-1
@@ -176,26 +176,27 @@ export function visit(w,i,icons){
     objects(w,current).map(([x,y,title],k)=>'<button class="hot" style="left:'+x+'%;top:'+y+'%" title="'+title+'" aria-label="'+title+'" data-obj="'+k+'">+</button>').join('')+
     '<div class="guests"></div></div><p aria-live="polite"></p><footer><div></div><button class="secondary" data-action="'+current.link+'">Ver detalles</button></footer>'
   el.onclick=e=>{
+    if(e.target===el){el.close();return}
     const k=e.target.dataset.obj
     if(k==null)return
     object=+k
     el.querySelectorAll('.hot').forEach(b=>b.classList.toggle('chosen',+b.dataset.obj===object))
-    refreshRoom(latest,icons,true)
+    refreshRoom(latest,icons,true,winter)
   }
-  refreshRoom(w,icons,true)
+  refreshRoom(w,icons,true,winter)
   if(!el.open)el.showModal()
 }
-export function refreshRoom(w,icons,force=false){
+export function refreshRoom(w,icons,force=false,winter=true){
   const el=document.getElementById('room')
   latest=w
   current=rooms(w).find(r=>r.link===current.link)
   if(!current){el.close();return}
   const group=present(w,current)
-  const key=[w.time,current.note,group.map(p=>p.id)].join('/')
+  const key=[w.time,winter,current.note,group.map(p=>p.id)].join('/')
   if(last===key&&!force)return
   last=key
   el.querySelector('small').textContent=current.note+' · '+clock(w.time)
-  paint(el.querySelector('canvas'),current,w.time%1440<360||w.time%1440>=1200)
+  paint(el.querySelector('canvas'),current,w.time%1440<360||w.time%1440>=1200,winter)
   const obj=objects(w,current)[object]
   el.querySelector('p').textContent=obj?obj[2]+' · '+obj[3]:'Toca los símbolos + para examinar los objetos.'
   el.querySelector('.guests').innerHTML=group.slice(0,8).map((p,j)=>'<button title="'+esc(name(p))+'" aria-label="Ver a '+esc(p.name)+'" data-action="person:'+p.id+'" style="left:'+(50+(j%4-(Math.min(group.length,4)-1)/2)*13)+'%;bottom:'+(j<4?18:3)+'%"><i data-face="'+p.avatar+'"></i></button>').join('')

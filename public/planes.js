@@ -13,6 +13,7 @@ export function snapshot(w,people){
     const memory=p.book[0]?.[1]||p.memories[0]?.[1]||''
     return [p.name,p.age+' años',jobs[p.job],traits[p.trait],mind(w,p).label,goals[p.goal],parties[p.party],
       p.coins+' monedas','saciedad/energía/ánimo '+[p.full,p.energy,p.mood].join('/'),
+      p.cold>=25?'frío '+p.cold+'%':'',w.homes[p.address]?.heat?'casa cálida':'casa sin leña',
       partner?'pareja '+partner.name:'',p.story?.slice(0,86),p.secret?'Secreto: '+p.secret.slice(0,58):'',
       'Recuerdo: '+memory.slice(0,88)].filter(Boolean).join(' · ').slice(0,420)
   })}
@@ -25,7 +26,9 @@ export function batch(w){
 export function accept(w,group,results){
   const until=w.time+30
   w.dialogues=[]
-  results.forEach(({plans,dialogue},j)=>{
+  results.forEach((result,j)=>{
+    if(!result)return
+    const {plans,dialogue}=result
     const part=group.slice(j*6,j*6+6)
     plans.forEach(([action,party,line],i)=>{
       const p=part[i]

@@ -9,8 +9,8 @@ const init=n=>Array.from({length:n},()=>random()*.4-.2)
 const model={a:init(N*H),b:init((H+1)*O)}
 function example(){
   const job=int(8), trait=int(4), food=int(101),energy=int(101),mood=int(101),party=int(4),last=int(6)
-  const hour=int(24),build=int(2),r=int(430),wood=int(270),gold=int(2500),policy=int(5)
-  const x=features([1,hour,r,wood,gold,162,policy,build],[job,trait,food,energy,mood,party,last])
+  const hour=int(24),build=int(2),pop=12+int(49),r=int(pop*5+40),wood=int(270),gold=int(2500),policy=int(5)
+  const x=features([1,hour,r,wood,gold,pop,policy,build],[job,trait,food,energy,mood,party,last])
   const night=hour<6||hour>=22
   const scores=[
     2.8+1.4*x[2]+(1-x[3])*x[7]*2+(1-x[4])*x[8]*2+(trait===1?.7:0)-night*2,

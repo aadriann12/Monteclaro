@@ -353,10 +353,9 @@ export function walk(w,steps=1){
       }
     }
     if(!p.route.length&&p.bed)p.bed='asleep'
-    if(!p.route.length&&p.action===5&&p.age>=18&&p.shop==null){
+    if(!p.route.length&&p.action===5&&p.age>=18&&p.shop==null&&p.wait>0){
       // Un paseo sigue de cruce en cruce sin generar ingresos adicionales.
-      if(p.wait>0)p.route=path(p.node,near(w,p))
-      else finish(w,p)
+      p.route=path(p.node,near(w,p))
     }
   }
 }

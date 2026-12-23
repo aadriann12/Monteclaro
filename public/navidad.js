@@ -17,10 +17,17 @@ function shape(c,pts,color,edge=ink,width=2){
   c.closePath();c.fillStyle=color;c.fill()
   if(width){c.strokeStyle=edge;c.lineWidth=width;c.stroke()}
 }
+const glowCache=new Map()
 function glow(c,x,y,r,col){
-  const g=c.createRadialGradient(x,y,0,x,y,r)
-  g.addColorStop(0,col);g.addColorStop(1,col.slice(0,7)+'00')
-  c.fillStyle=g;c.fillRect(x-r,y-r,2*r,2*r)
+  let sprite=glowCache.get(col)
+  if(!sprite){
+    sprite=document.createElement('canvas');sprite.width=sprite.height=64
+    const gc=sprite.getContext('2d'),g=gc.createRadialGradient(32,32,0,32,32,32)
+    g.addColorStop(0,col);g.addColorStop(1,col.slice(0,7)+'00')
+    gc.fillStyle=g;gc.fillRect(0,0,64,64)
+    glowCache.set(col,sprite)
+  }
+  c.drawImage(sprite,x-r,y-r,2*r,2*r)
 }
 function star(c,x,y,r){
   const pts=[]
@@ -203,14 +210,16 @@ export function roof(c,x,y,z){
   for(let i=-3;i<=3;i++)ornament(c,i*9,-45-i*i*.6,2.4,colors[i+3>4?1:i+3])
   c.restore()
 }
-export function indoor(c,home,lit){
+export function indoor(c,home,lit,festive=true){
   c.save()
-  for(let x=6;x<250;x+=2){
-    const y=6+Math.abs(Math.sin((x-6)*Math.PI/61))*6
-    dot(c,x,y,3,'#13533c')
-    if(x%6===0)dot(c,x,y+1,1.6,colors[(x/6)%5])
+  if(festive){
+    for(let x=6;x<250;x+=2){
+      const y=6+Math.abs(Math.sin((x-6)*Math.PI/61))*6
+      dot(c,x,y,3,'#13533c')
+      if(x%6===0)dot(c,x,y+1,1.6,colors[(x/6)%5])
+    }
+    tree(c,51,95,.29)
   }
-  tree(c,51,95,.29)
   if(home){
     c.translate(25,6)
     c.fillStyle=ink;c.fillRect(144,16,6,43);c.fillRect(135,45,24,24)

@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#202235">
   <meta name="description" content="Sigue a los habitantes de Monteclaro. Trabajan, hacen amistades, eligen su gobierno y construyen su ciudad.">
   <title>Monteclaro</title>
@@ -11,10 +11,10 @@
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
-<body>
+<body class="winter">
   <main>
     <canvas id="view" aria-label="Mapa interactivo de Monteclaro. Arrastra para explorar y toca a un vecino para conocerlo." tabindex="0"></canvas>
-    <div id="loading"><i data-icon="0"></i><b>Monteclaro</b><span>Encendiendo las luces de Navidad…</span></div>
+    <div id="loading" role="status" aria-live="polite"><i data-icon="0"></i><b>Monteclaro</b><span>Encendiendo las luces de Navidad…</span></div>
     <div class="top">
       <button class="panel brand" data-action="map" title="Explorar los barrios">
         <i data-icon="0"></i><span><b>Monteclaro</b><span class="place"><svg viewBox="0 0 24 24"><path d="M19 10C19 15 12 22 12 22S5 15 5 10a7 7 0 0 1 14 0Z"/><circle cx="12" cy="10" r="2"/></svg><span id="place">Plaza Mayor</span></span></span>

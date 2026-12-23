@@ -5,6 +5,15 @@ import {sites} from './mundo.js'
 const clamp=(v,l,h)=>Math.max(l,Math.min(v,h))
 const canvas=document.querySelector('#view'),ctx=canvas.getContext('2d',{alpha:false})
 const mini=document.querySelector('#mini'),mc=mini.getContext('2d')
+const placeEl=document.querySelector('#place')
+let lastPlace='',lastOverview=null,miniBg=null,miniKey=null
+const lampGlow=(()=>{
+  const s=document.createElement('canvas');s.width=s.height=64
+  const gc=s.getContext('2d'),g=gc.createRadialGradient(32,32,0,32,32,32)
+  g.addColorStop(0,'rgba(255,220,95,1)');g.addColorStop(1,'rgba(255,181,69,0)')
+  gc.fillStyle=g;gc.fillRect(0,0,64,64)
+  return s
+})()
 const [map,sprites,objects,buildings]=['villa','vecinos','objetos','obras'].map(name=>{
   const img = new Image()
   img.src='/assets/'+name+'.webp'
@@ -17,6 +26,10 @@ export const camera={x:793,y:514,z:base(),follow:null,selected:null}
 const minZoom=()=>Math.min(width/1586,height/992)
 export function go(x=793,y=514,z=base()){
   Object.assign(camera,{x,y,z,follow:null})
+  constrain()
+}
+export function pan(dx,dy){
+  camera.x+=dx;camera.y+=dy
   constrain()
 }
 function constrain(){
@@ -140,11 +153,11 @@ function voices(world,drawn,size,t){
   targets.push({x:x+w/2,y:y+h/2,box:[x,y,w,h],id:who.p.id})
 }
 export function draw(world,phase,options,t) {
-  const c=camera, z=c.z
-  const citizens=world.people.map(p=>{
+  const c=camera, z=c.z, winter=options.winter!==false
+  const placePos=p=>{
     if(p.bed==='asleep'&&world.homes[p.address]){
       const {x,y}=world.homes[p.address]
-      return {p,x,y}
+      return [x,y]
     }
     const dest=points[p.route[0]]
     let x=p.x+p.side*.6, y=p.y+p.side*.6
@@ -153,24 +166,25 @@ export function draw(world,phase,options,t) {
       const step=phase*Math.min(1,p.pace/(Math.hypot(dx,dy)||1))
       x+=dx*step;y+=dy*step
     }
-    return {p,x,y}
-  })
-  if(c.follow!==null){
-    const target=citizens[c.follow]
-    c.x=target.x;c.y=target.y
+    return [x,y]
+  }
+  if(c.follow!==null&&world.people[c.follow]){
+    const [fx,fy]=placePos(world.people[c.follow])
+    c.x=fx;c.y=fy
   }
   constrain()
+  const ground=winter?landscape(map):map
   targets=[];labels=[]
   ctx.fillStyle='#171d2d'
   ctx.fillRect(0,0,width,height)
   ctx.imageSmoothingEnabled=true
-  ctx.drawImage(landscape(map),-left*z,-top*z,1586*z,992*z)
+  ctx.drawImage(ground,-left*z,-top*z,1586*z,992*z)
   if(!reduce) ambience(t,z)
   ctx.imageSmoothingEnabled=true
   for(const q of [...world.projects,world.current].filter(Boolean)){
     const site=sites[q.site], [x,y]=screen(site.x,site.y)
     sprite(buildings,q.end?q.type:5,x,y,115*z,110*z)
-    if(q.end)roof(ctx,x,y,z)
+    if(q.end&&winter)roof(ctx,x,y,z)
     if(!q.end) {
       ctx.fillStyle='#222437';ctx.fillRect(x-19*z,y,38*z,4*z)
       ctx.fillStyle='#ffc058';ctx.fillRect(x-18*z,y+z,36*z*q.work/q.need,2*z)
@@ -178,8 +192,10 @@ export function draw(world,phase,options,t) {
     targets.push({x,y:y-55*z,r:55*z,site:q.site})
   }
 
-  const [firX,firY]=screen(791,451)
-  targets.push({x:firX,y:firY,box:[0,0,130*z,221*z],action:'winter'})
+  if(winter){
+    const [firX,firY]=screen(791,451)
+    targets.push({x:firX,y:firY,box:[0,0,130*z,221*z],action:'winter'})
+  }
   const overview=z<=minZoom()+.01
   if(!overview){
     for(const s of world.shops){
@@ -203,7 +219,12 @@ export function draw(world,phase,options,t) {
   }
   const min=Math.min(width,height)
   const size=clamp(44*z,9,min<550?58:80)
-  const visible=citizens.filter(({x,y,p})=>!p.dead&&p.bed!=='asleep'&&!(p.jail>world.time)&&x>=left-26&&y>=top-12&&x<left+width/z+26&&y<top+height/z+48)
+  const visible=[]
+  for(const p of world.people){
+    if(p.dead||p.bed==='asleep'||p.jail>world.time)continue
+    const [x,y]=placePos(p)
+    if(x>=left-26&&y>=top-12&&x<left+width/z+26&&y<top+height/z+48)visible.push({p,x,y})
+  }
   const drawn=[]
   visible.sort((a,b)=>a.y-b.y)
   for(const {p,x,y} of visible) {
@@ -222,7 +243,7 @@ export function draw(world,phase,options,t) {
     ctx.fill()
     if(focus) {ctx.strokeStyle='#faaf2f';ctx.lineWidth=2;ctx.stroke()}
     sprite(sprites,p.avatar,u,v+1-bob,Math.round(size*.92),Math.round(size))
-    scarf(ctx,p,u,v+1-bob,size)
+    if(winter)scarf(ctx,p,u,v+1-bob,size)
     targets.push({x:u,y:v-size*.46,r:Math.max(12,size*.46),id:p.id})
     drawn.push({u,v,p,focus})
   }
@@ -232,17 +253,16 @@ export function draw(world,phase,options,t) {
     if(darkness){
       ctx.fillStyle='rgba(20,25,81,'+darkness*.49+')'
       ctx.fillRect(0,0,width,height)
+      ctx.globalAlpha=darkness*.9
       for(const [x,y] of [[710,213],[881,213],[474,358],[1125,343],[913,823],[1156,712],[451,752]]){
         const [u,v]=screen(x,y)
-        const glow=ctx.createRadialGradient(u,v,0,u,v,z*14)
-        glow.addColorStop(0,'rgba(255,220,95,'+darkness*.9+')')
-        glow.addColorStop(1,'#ffb54500')
-        ctx.fillStyle=glow;ctx.fillRect(u-15*z,v-15*z,30*z,30*z)
+        ctx.drawImage(lampGlow,u-15*z,v-15*z,30*z,30*z)
       }
+      ctx.globalAlpha=1
     }
   }
-  lights(ctx,screen,z,reduce?0:t,options.night&&(time<435||time>=1060))
-  if(options.snow&&!reduce)flakes(ctx,t,width,height,world.time)
+  if(winter)lights(ctx,screen,z,reduce?0:t,options.night&&(time<435||time>=1060))
+  if(winter&&options.snow&&!reduce)flakes(ctx,t,width,height,world.time)
   if(!overview){
     for(const h of world.homes){
       const sleepers=h.occupants.filter(id=>world.people[id]?.bed==='asleep')
@@ -254,7 +274,10 @@ export function draw(world,phase,options,t) {
     }
   }
   const center=([x,y])=>Math.hypot(x-width/2,y-height/2)
-  document.body.classList.toggle('overview-mode',overview)
+  if(lastOverview!==overview){
+    lastOverview=overview
+    document.body.classList.toggle('overview-mode',overview)
+  }
   drawn.sort((a,b)=>Number(b.focus)-Number(a.focus)||center([a.u,a.v])-center([b.u,b.v]))
   for(const {u,v,p,focus} of drawn){
     if(focus || (options.names && !overview && labels.length<(width<600?4:8) && v>125&&v<height-50 && u>26&&u<width-26)) {
@@ -270,28 +293,41 @@ export function draw(world,phase,options,t) {
     for(const [name,x,y] of barrios){const [u,v]=screen(x,y);tag(u,v,name)}
   }
   if(!overview&&options.bubbles)voices(world,drawn,size,t)
-  mc.drawImage(landscape(map),0,0,360,240)
-  mc.fillStyle='rgba(22,27,42,.35)'
-  mc.beginPath();mc.rect(0,0,360,240)
-  const frame=[left*360/1586,top*240/992,width/z*360/1586,height/z*240/992]
-  mc.rect(...frame);mc.fill('evenodd')
-  mc.strokeStyle='#18192d';mc.lineWidth=7;mc.strokeRect(...frame)
-  mc.strokeStyle='#fff6d8';mc.lineWidth=4;mc.strokeRect(...frame)
-  document.querySelector('#place').textContent=barrios[barrio(c.x,c.y)][0]
+  if(mini.offsetParent!==null){
+    if(miniKey!==ground){
+      miniKey=ground
+      miniBg=document.createElement('canvas');miniBg.width=360;miniBg.height=240
+      miniBg.getContext('2d').drawImage(ground,0,0,360,240)
+    }
+    mc.drawImage(miniBg,0,0)
+    mc.fillStyle='rgba(22,27,42,.35)'
+    mc.beginPath();mc.rect(0,0,360,240)
+    const frame=[left*360/1586,top*240/992,width/z*360/1586,height/z*240/992]
+    mc.rect(...frame);mc.fill('evenodd')
+    mc.strokeStyle='#18192d';mc.lineWidth=7;mc.strokeRect(...frame)
+    mc.strokeStyle='#fff6d8';mc.lineWidth=4;mc.strokeRect(...frame)
+  }
+  const currentPlace=barrios[barrio(c.x,c.y)][0]
+  if(lastPlace!==currentPlace){
+    lastPlace=currentPlace
+    placeEl.textContent=currentPlace
+  }
 }
 
 function hit(x,y) {
   return targets.findLast(o=>o.box?Math.abs(x-o.x)<o.box[2]/2&&Math.abs(y-o.y)<o.box[3]/2:Math.hypot(x-o.x,y-o.y)<o.r)
 }
 export function controls(select,open,stopFollow,act) {
-  let drag=false,start,prevDist
+  let drag=false,start,prevDist,prevMid
   const pointers=new Map()
   const dist=()=>{const [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)}
+  const mid=()=>{const [a,b]=pointers.values();return {x:(a.x+b.x)/2,y:(a.y+b.y)/2}}
   canvas.onpointerdown=e=>{
     canvas.setPointerCapture(e.pointerId)
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
     down=true;drag=pointers.size>1
-    if(drag) prevDist=dist()
+    if(drag){prevDist=dist();prevMid=mid()}
+    else prevMid=null
     start={x:e.clientX,y:e.clientY}
   }
   canvas.onpointermove=e=>{
@@ -305,9 +341,15 @@ export function controls(select,open,stopFollow,act) {
     const prev=pointers.get(e.pointerId)
     pointers.set(e.pointerId,{x,y})
     if(pointers.size===2) {
-      const d=dist()
-      if(prevDist && d) zoom(d/prevDist)
-      prevDist=d
+      const d=dist(),m=mid()
+      if(prevMid){
+        stopFollow()
+        camera.x-=(m.x-prevMid.x)/camera.z
+        camera.y-=(m.y-prevMid.y)/camera.z
+        constrain()
+      }
+      if(prevDist && d) zoom(d/prevDist,m.x,m.y)
+      prevDist=d;prevMid=m
     } else {
       if(!drag&&Math.hypot(start.x-x,start.y-y)>4) drag=true
       if(drag){
@@ -321,6 +363,7 @@ export function controls(select,open,stopFollow,act) {
   canvas.onpointerup=e=>{
     pointers.delete(e.pointerId)
     down=!!pointers.size
+    if(pointers.size<2){prevDist=null;prevMid=null}
     if(drag)return
     const item=hit(e.clientX,e.clientY)
     if(item?.id!=null)select(item.id)
@@ -329,8 +372,9 @@ export function controls(select,open,stopFollow,act) {
     else if(camera.z<=minZoom()+.01) go(left+e.clientX/camera.z,top+e.clientY/camera.z)
     else open(null)
   }
-  canvas.onpointercancel=e=>{pointers.delete(e.pointerId);down=!!pointers.size}
+  canvas.onpointercancel=e=>{pointers.delete(e.pointerId);down=!!pointers.size;if(pointers.size<2){prevDist=null;prevMid=null}}
   canvas.onpointerleave=()=>{pointer=null}
+  canvas.ondblclick=e=>{if(!hit(e.clientX,e.clientY))zoom(1.5,e.clientX,e.clientY)}
   canvas.addEventListener('wheel',e=>{
     e.preventDefault()
     zoom(Math.exp(-clamp(e.deltaY,-140,140)*.002),e.clientX,e.clientY)
@@ -344,6 +388,7 @@ export function controls(select,open,stopFollow,act) {
   mini.onpointermove=e=>{if(mini.hasPointerCapture(e.pointerId))move(e)}
 }
 
-export function miniature(canvas,banner=false){
-  if(banner)return canvas.getContext("2d").drawImage(landscape(map),240,255,730,305,0,0,canvas.width,canvas.height)
-  canvas.getContext('2d').drawImage(landscape(map),0,0,canvas.width,canvas.height)}
+export function miniature(canvas,banner=false,winter=true){
+  const ground=winter?landscape(map):map
+  if(banner)return canvas.getContext("2d").drawImage(ground,240,255,730,305,0,0,canvas.width,canvas.height)
+  canvas.getContext('2d').drawImage(ground,0,0,canvas.width,canvas.height)}

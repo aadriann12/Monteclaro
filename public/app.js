@@ -7,7 +7,7 @@ import {batch,accept,snapshot,forgetPlans,interval} from './planes.js'
 import {barrios,barrio} from './calles.js'
 import {establish,goals,parties,modes,population,active,awake,adult,resident,moveIn,isOpen,incident,investigate,judge,news,record} from './sociedad.js'
 import {updateTown,createCitizen,jobs,traits,now,policies,structures,sites,day,clock,newWorld,syncTime,walk,tally,vote,cloudInput,applyCloud} from './mundo.js'
-import {miniature,camera,draw,controls,ready,go,zoom} from './mapa.js'
+import {miniature,camera,draw,controls,ready,go,zoom,pan} from './mapa.js'
 
 const $=id=>document.getElementById(id)
 const storeKey='monteclaro.villa.5'
@@ -42,7 +42,7 @@ function syncShared(){
     getWorld().then(world=>{
       canonical=world
       offline=false
-      if(!paused){w=structuredClone(world);hud();if(panel==='people')renderPeople();else if(panel==='chat'&&w.people[selected].bed)render()}
+      if(!paused){w=structuredClone(world);worldRev++;hud();if(panel==='people')renderPeople();else if(panel==='chat'&&w.people[selected].bed)render()}
     }).catch(()=>{offline=true;toast('Sin conexión. Reintentando en 30 segundos…')})
       .finally(()=>{updating=false})
   }
@@ -65,11 +65,14 @@ function restore() {
 let {world:w,options,savedAt}=restore()
 options.bubbles??=true
 options.snow??=true
-let detail=0,watched=false,lastCut=0,hiddenAt=0,answer='',question=0
+options.winter??=true
+document.body.classList.toggle('winter',options.winter)
+let detail=0,watched=false,lastCut=0,hiddenAt=0,answer='',question=0,chatBusy=false
+let worldRev=0,renderedRev=-1,renderedPanel=null,peopleScope='alive'
 function resume(then){
   if(shared){if(!paused&&syncShared()&&panel==='people')renderPeople();hud();return}
   const n=syncTime(w,Date.now(),!!then&&options.away&&!paused)
-  if(n>0)toast('La villa avanzó '+n+' min durante tu ausencia.')
+  if(n>0){worldRev++;toast('La villa avanzó '+n+' min durante tu ausencia.')}
   if(panel==='people')renderPeople()
   if(panel==='chat'&&w.people[selected].bed)render()
   hud()
@@ -126,8 +129,9 @@ function hud() {
   $('clock').textContent=clock(w.time)
   const sky=w.time%1440<360||w.time%1440>=1200?15:1
   if(+$('sky').dataset.icon!==sky) {$('sky').dataset.icon=sky;icons(document.querySelector('.timebar'))}
-  if(eventKey!==w.events[0]) {
-    eventKey=w.events[0];$('recent').innerHTML=events(3);icons($('recent'))
+  const key=w.events[0]?w.events[0].time+'|'+w.events[0].text:''
+  if(eventKey!==key) {
+    eventKey=key;$('recent').innerHTML=events(3);icons($('recent'))
   }
   $('following').hidden=camera.follow===null
   if(camera.follow!==null)$('following').textContent='Siguiendo a '+person(w.people[camera.follow])+'  ×'
@@ -142,47 +146,63 @@ function open(name) {
   if(name&&watched)stopFollow()
   answer=''
   if(name!=='chat')document.querySelector('.extra button.active')?.classList.remove('active')
-  document.querySelectorAll('.extra button').forEach(b=>b.classList.toggle('active',b.dataset.action===name))
+  document.querySelectorAll('.extra button').forEach(b=>{
+    const activeBtn=b.dataset.action===name
+    b.classList.toggle('active',activeBtn)
+    b.setAttribute('aria-expanded',String(activeBtn))
+  })
   panel=name
   camera.selected=name==='person'?selected:null
   $('drawer').hidden=!name
-  document.querySelectorAll('.dock button').forEach(btn=>btn.classList.toggle('active',btn.dataset.action===name || (name==='person' && btn.dataset.action==='people')))
+  document.querySelectorAll('.dock button').forEach(btn=>{
+    const activeBtn=btn.dataset.action===name || (name==='person' && btn.dataset.action==='people')
+    btn.classList.toggle('active',activeBtn)
+    btn.setAttribute('aria-expanded',String(activeBtn))
+  })
   if(name) {
     $('content').scrollTop=0
-    if(name==='people'){filter='';district=-1}
+    if(name==='people'){filter='';district=-1;peopleScope='alive'}
     render()
   }
 }
 function renderPeople(){
-  const list=w.people.filter(p=>(district<0||barrio(p.x,p.y)===district)&&person(p).toLocaleLowerCase().includes(filter.toLocaleLowerCase()))
-  $('neighbors').innerHTML=list.map(p=>row(face(p),person(p),status(p)+' · '+place(p),'person:'+p.id,'›')).join('')||'<p>No se encontraron habitantes.</p>'
+  const list=w.people.filter(p=>{
+    if(peopleScope==='alive'&&p.dead)return false
+    if(peopleScope==='dead'&&!p.dead)return false
+    if(peopleScope==='cold'&&(!resident(p)||p.cold<40))return false
+    if(peopleScope==='jail'&&!(p.jail>w.time))return false
+    return (district<0||barrio(p.x,p.y)===district)&&person(p).toLocaleLowerCase().includes(filter.toLocaleLowerCase())
+  })
+  $('neighbors').innerHTML=list.map(p=>row(face(p),esc(person(p)),status(p)+' · '+place(p),'person:'+p.id,'›')).join('')||'<p>No se encontraron habitantes.</p>'
   icons($('neighbors'))
 }
 function citizenView(p) {
   const ties=Object.keys(p.friends).sort((a,b)=>p.friends[b]-p.friends[a]).slice(0,4)
   const ai=p.source,m=mind(w,p)
-  return '<div class="face">'+face(p)+'<div><b>'+person(p)+'</b><small>'+(p.age<18?'Infancia':jobs[p.job])+' · '+p.age+' años'+' · '+traits[p.trait]+'</small><small>'+place(p)+'</small></div></div>'+
+  const canFollow=!p.bed&&!(p.jail>w.time)
+  const canChat=active(w,p)&&!p.bed
+  return '<div class="face">'+face(p)+'<div><b>'+esc(person(p))+'</b><small>'+(p.age<18?'Infancia':jobs[p.job])+' · '+p.age+' años'+' · '+traits[p.trait]+'</small><small>'+place(p)+'</small></div></div>'+
     '<p class="note">'+status(p)+(ai?' · '+esc(p.source):'')+'</p>'+
     (p.dead?'<p>Su historia queda en el archivo de la villa.</p>':'<p class="balloon"><b>'+m.label+'</b><br>«'+esc(m.thought)+'»</p>'+
-    (p.bed?button('home:'+p.address,'Ver vivienda','secondary'):choices(button('follow','Seguir'),button('chat','Conversar','secondary')))+
+    (p.bed?button('home:'+p.address,'Ver vivienda','secondary'):(canFollow||canChat)?choices(...[canFollow?button('follow','Seguir'):'',canChat?button('chat','Conversar','secondary'):''].filter(Boolean)):'')+
     '<p>Rutina nocturna · '+clock(bedtime(p))+' – '+clock(wakeTime(p))+'</p>'+
     '<p class="winterNote">❄ '+(p.bed==='asleep'?'En casa':p.layers===2?'Abrigo, gorro y bufanda':'Abrigo y bufanda')+' · '+hearth(w.homes[p.address])+'</p>'+
     meter('Frío acumulado',p.cold,p.cold+' %','#85dfff')+meter('Saciedad',p.full,p.full+' %','#ffca62')+meter('Energía',p.energy)+meter('Ánimo',p.mood,p.mood+' %','#c694fa')+
     '<h3>Estado emocional</h3>'+[['Estrés',m.stress],['Soledad',m.loneliness],['Ambición',m.ambition],['Miedo',m.fear],['Duelo',m.grief],['Celos',m.jealousy]].filter(([,n],i)=>n||i<3).map(([label,n])=>meter(label,n,n+' %',label==='Ambición'?'#86ceff':'#fa987c')).join(''))+personal(p)+button('people','Ver todos los habitantes','secondary')+
     '<h3>Preferencia política</h3>'+row(icon(policies[p.party][2]),policies[p.party][0],p.id===w.mayor?'Alcaldía':'Asamblea vecinal','politics')+
-    (ties.length?'<h3>Amistades</h3>'+ties.map(id=>row(face(w.people[id]),person(w.people[id]),'Afinidad del '+p.friends[id]+' %','person:'+id)).join(''):'')+
+    (ties.length?'<h3>Amistades</h3>'+ties.map(id=>row(face(w.people[id]),esc(person(w.people[id])),'Afinidad del '+p.friends[id]+' %','person:'+id)).join(''):'')+
     '<h3>Recuerdos</h3>'+ (p.memories.map(([t,s])=>'<p><b>'+clock(t)+'</b> · '+esc(s)+'</p>').join('')||'<p>Aún no hay recuerdos.</p>')
 }
 function politics(){
   const counts=tally(w),m=w.people[w.mayor]
   const current=w.policy===4?'Primera votación pendiente':policies[w.policy][0]
-  return button('inside:0','Entrar al ayuntamiento')+row(face(m),person(m),w.history.length?'Alcaldía · '+current:'Alcaldesa interina','person:'+m.id,'›')+
+  return button('inside:0','Entrar al ayuntamiento')+row(face(m),esc(person(m)),w.history.length?'Alcaldía · '+current:'Alcaldesa interina','person:'+m.id,'›')+
     '<h3>Asamblea ciudadana</h3><p>Cada día a las 12:00, los vecinos votan una medida y eligen representante entre sus partidarios. Influye su ánimo, su energía y cuántas amistades tienen.</p>'+
     policies.map(([name,desc],i)=>meter(parties[i]+' · '+name,100*counts[i]/Math.max(1,counts.reduce((a,b)=>a+b)),counts[i]+' votos',['#f6c883','#85d2a9','#9dbdff','#cf9fee'][i])+'<p>'+desc+'</p>').join('')+
     (w.time-w.lastVote>=360?button('vote','Convocar votación ahora'):'<p>La asamblea volverá a abrir dentro de '+(360-w.time+w.lastVote)+' minutos de la ciudad.</p>')+
-    '<h3>Impuesto de venta · '+w.taxes+' por compra</h3>'+w.ordinances.slice(0,3).map(o=>'<p>'+w.people[o.mayor].name+' propuso cobrar '+o.tax+' por venta. '+o.support+' apoyos · '+(o.approved?'Aprobado':'Rechazado')+'</p>').join('')+
-    (w.debates?.length?'<h3>Debates entre vecinos</h3>'+w.debates.slice(0,3).map(d=>row(face(w.people[d.from]),w.people[d.from].name+' convenció a '+w.people[d.to].name,'«'+esc(d.line)+'»','person:'+d.from)).join(''):'')+
-    '<h3>Resultados</h3>'+(w.history.map(v=>row(icon(12),policies[v.winner][0],'Día '+(1+Math.floor(v.time/1440))+' · '+person(w.people[v.leader]),'person:'+v.leader,v.counts[v.winner])).join('')||'<p>'+current+'</p>')
+    '<h3>Impuesto de venta · '+w.taxes+' por compra</h3>'+w.ordinances.slice(0,3).map(o=>'<p>'+esc(w.people[o.mayor].name)+' propuso cobrar '+o.tax+' por venta. '+o.support+' apoyos · '+(o.approved?'Aprobado':'Rechazado')+'</p>').join('')+
+    (w.debates?.length?'<h3>Debates entre vecinos</h3>'+w.debates.slice(0,3).map(d=>row(face(w.people[d.from]),esc(w.people[d.from].name)+' convenció a '+esc(w.people[d.to].name),'«'+esc(d.line)+'»','person:'+d.from)).join(''):'')+
+    '<h3>Resultados</h3>'+(w.history.map(v=>row(icon(12),policies[v.winner][0],'Día '+(1+Math.floor(v.time/1440))+' · '+esc(person(w.people[v.leader])),'person:'+v.leader,v.counts[v.winner])).join('')||'<p>'+current+'</p>')
 }
 function project(q){
   const n=q.end?q.type:5
@@ -279,32 +299,47 @@ async function round(){
     const data=await callGemini({kind:'round',...snapshot(w,group)})
     if(w!==world||!access||document.hidden||paused)return
     accept(w,group,data.groups)
-    gemStatus='Gemini conectado · '+group.length+' planes recibidos a las '+clock(w.time)
+    const received=data.groups.filter(Boolean).length
+    gemStatus='Gemini conectado · '+received+'/'+data.groups.length+' lotes recibidos a las '+clock(w.time)
+    worldRev++
     save()
   }catch(e){
     if(w===world&&e.name!=='AbortError')gemStatus=e.message
   }finally{roundBusy=false;if(panel==='settings')render()}
 }
-async function talkToResident(message){
-  const box=$('reply'),p=w.people[selected],seq=++question
-  if(!box||!access||!awake(w,p)||!message.trim())return
+async function talkToResident(message,formEl){
+  const box=$('reply'),p=w.people[selected],trimmed=message.trim()
+  if(!box||!access||!awake(w,p)||!trimmed||chatBusy)return
   if(paused){box.textContent='Reanuda la partida para hablar con Gemini.';return}
+  const seq=++question,input=formEl?.querySelector('input[name=message]'),submitBtn=formEl?.querySelector('button[type=submit]')
+  chatBusy=true
+  if(submitBtn)submitBtn.disabled=true
+  if(input)input.value=''
   box.textContent='Pensando…'
   try{
-    const {groups}=await callGemini({kind:'chat',...snapshot(w,[p]),message:message.trim()})
+    const history=(p.conversation||[]).slice(0,3).reverse()
+    const {groups}=await callGemini({kind:'chat',...snapshot(w,[p]),message:trimmed,history})
     if(seq!==question||!awake(w,p)||!access||!w.people.includes(p))return
-    answer=groups[0].line
+    const reply=groups[0]
+    if(!reply?.line)throw Error('Gemini no respondió.')
+    answer=reply.line
     p.conversation??=[]
-    p.conversation.unshift({message,answer})
+    p.conversation.unshift({message:trimmed,answer})
     p.conversation.length=Math.min(5,p.conversation.length)
-    record(w,p,'Me preguntaron «'+message.slice(0,70)+'». Respondí «'+answer.slice(0,130)+'»')
-    answer='';save();if(box.isConnected)render()
-  }catch(e){if(seq===question){box.textContent=e.message;gemStatus=e.message}}
+    record(w,p,'Me preguntaron «'+trimmed.slice(0,70)+'». Respondí «'+answer.slice(0,130)+'»')
+    answer='';worldRev++;save();if(box.isConnected)render()
+  }catch(e){
+    if(input&&!input.value)input.value=trimmed
+    if(seq===question){box.textContent=e.message;gemStatus=e.message}
+  }finally{
+    chatBusy=false
+    if(submitBtn?.isConnected)submitBtn.disabled=false
+  }
 }
 
 
 function settings(){
-  const speech=toggle('snow','Nieve en el mapa','Activa los copos si tu dispositivo permite animaciones.')+toggle('bubbles','Voces y pensamientos','Muestra los diálogos y pensamientos en el mapa.')
+  const speech=toggle('winter','Ambientación de Navidad','Alterna entre nieve navideña y el mapa de verano.')+toggle('snow','Nieve en el mapa','Activa los copos si tu dispositivo permite animaciones.')+toggle('bubbles','Voces y pensamientos','Muestra los diálogos y pensamientos en el mapa.')
   if(shared)return '<h3>Villa común · Observación</h3><p>Todos ven la misma historia. La ciudad se guarda a diario y recupera el tiempo transcurrido al abrirla. La pausa solo afecta a tu pantalla.</p><p>La red neuronal de Monteclaro toma decisiones cada diez minutos. Los vecinos siguen sus rutinas con la hora de Madrid.</p>'+button('switchVilla','Volver a mi partida editable')+speech+toggle('pins','Comercios','Señala las tiendas.')+toggle('names','Nombres','Muestra las etiquetas.')+toggle('night','Luz','Oscurece al anochecer.')
   return gemPanel()+'<h3>Inteligencia de los vecinos</h3>'+toggle('cloud','IA en la nube',state)+
     '<p>Una red neuronal de Monteclaro en Vercel elige actividades y preferencias en grupo cada 30 segundos. Si no responde, los vecinos siguen rutinas.</p>'+
@@ -315,7 +350,10 @@ function settings(){
     toggle('pins','Iconos de tiendas','Pulsa un comercio del mapa para ver sus ventas.')+
     '<h3>Mapa</h3>'+speech+toggle('names','Nombres y acciones','Muestra etiquetas sobre los vecinos.')+toggle('night','Ciclo de luz','Oscurece al anochecer.')+
     '<h3>Partida</h3><p>El progreso se guarda en este navegador. El tiempo en pausa se respeta al salir.</p>'+
-    button('switchVilla','Visitar la villa común')+button('save','Guardar ahora','secondary')+button('reset','Reiniciar ciudad','secondary danger')
+    button('switchVilla','Visitar la villa común')+button('save','Guardar ahora','secondary')+
+    choices(button('exportSave','Exportar partida','secondary'),button('importSave','Importar partida','secondary'))+
+    '<input type="file" id="importFile" accept="application/json" hidden>'+
+    button('reset','Reiniciar ciudad','secondary danger')
 }
 const sections={winter:[11,'Navidad en Monteclaro'],rooms:[11,'Interiores'],danger:[12,'Confirmar suceso'],create:[0,'Nuevo habitante'],manage:[13,'Editar la villa'],paper:[12,'El diario'],law:[0,'Justicia'],case:[12,'Expediente'],stores:[9,'Tiendas'],shop:[9,'Negocio'],houses:[11,'Viviendas'],home:[11,'Vivienda'],chat:[5,'Conversación'],edit:[13,'Editar vecino'],found:[9,'Nuevo negocio'],map:[8,'Mapa de Monteclaro'],people:[null,'Habitantes'],politics:[6,'Gobierno'],works:[7,'Obras'],economy:[9,'Economía'],person:[null,'Habitante'],events:[10,'Actividad'],settings:[14,'Ajustes'],reset:[11,'Reiniciar ciudad']}
 function render() {
@@ -324,14 +362,21 @@ function render() {
   const [id,title]=sections[panel]
   $('heading').innerHTML=(id===null?face(w.people[panel==='person'?selected:1]):icon(id))+title+(panel==='people'?' · '+population(w):'')
   if(panel==='people'){
-    body.innerHTML=button('create','+ Añadir habitante')+'<input type="search" id="search" placeholder="Buscar por nombre" aria-label="Buscar por nombre"><select id="district" aria-label="Filtrar por barrio"><option value="-1">Todos los barrios</option>'+barrios.map(([name],i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select><div id="neighbors"></div>'
+    body.innerHTML=button('create','+ Añadir habitante')+'<input type="search" id="search" placeholder="Buscar por nombre" aria-label="Buscar por nombre">'+
+      choices('<select id="scope" aria-label="Estado"><option value="alive">Vivos</option><option value="cold">Con frío</option><option value="jail">En prisión</option><option value="dead">Archivo (fallecidos)</option><option value="all">Todos</option></select>',
+        '<select id="district" aria-label="Filtrar por barrio"><option value="-1">Todos los barrios</option>'+barrios.map(([name],i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select>')+
+      '<div id="neighbors"></div>'
+    $('search').value=filter
+    $('scope').value=peopleScope
+    $('district').value=String(district)
     $('search').oninput=e=>{filter=e.target.value;renderPeople()}
+    $('scope').onchange=e=>{peopleScope=e.target.value;renderPeople()}
     $('district').onchange=e=>{district=+e.target.value;renderPeople()}
     renderPeople()
   } else if(panel==='map'){
     body.innerHTML='<button class="overview" aria-label="Ir a un punto del mapa"><canvas width="476" height="298"></canvas></button>'+button('overview','Ver la ciudad completa','secondary')+'<p>Arrastra el mapa para moverte. Usa la rueda o dos dedos para acercarte.</p>'+
     barrios.map(([name,x,y,desc],i)=>row(icon([3,0,9,11][i]),name,desc,'district:'+i,'›')).join('')
-    miniature(body.querySelector('.overview canvas'))
+    miniature(body.querySelector('.overview canvas'),false,options.winter)
     body.querySelector('.overview').onclick=e=>{
       const r=e.currentTarget.getBoundingClientRect()
       go((e.clientX-r.left)/r.width*1586,(e.clientY-r.top)/r.height*992)
@@ -352,33 +397,40 @@ function render() {
     })
     if(panel!=='settings')body.insertAdjacentHTML('afterbegin','<div class="readMode">Villa común · Solo lectura '+button('switchVilla','Mi partida ›','')+'</div>')
   }
-  if(panel==='winter')miniature(body.querySelector('.winterScene canvas'),true)
+  if(panel==='winter')miniature(body.querySelector('.winterScene canvas'),true,options.winter)
   icons($('drawer'))
   body.scrollTop=scroll
+  renderedRev=worldRev
+  renderedPanel=panel
 }
 function changeSpeed(n){
   const wasPaused=paused
   paused=!n
   if(paused)halt()
-  if(wasPaused&&!paused){if(shared){w=structuredClone(canonical);syncShared()}else syncTime(w,Date.now(),false);hud()}
+  if(wasPaused&&!paused){if(shared){w=structuredClone(canonical);syncShared()}else syncTime(w,Date.now(),false);worldRev++;hud()}
   if(n&&speed!==n)toast('Velocidad al caminar · '+n+'× · Hora de Madrid')
   if(n)speed=n
-  document.querySelectorAll('[data-speed]').forEach(b=>b.classList.toggle('selected',+b.dataset.speed===n))
+  document.querySelectorAll('[data-speed]').forEach(b=>{
+    const selected=+b.dataset.speed===n
+    b.classList.toggle('selected',selected)
+    b.setAttribute('aria-pressed',String(selected))
+  })
   $('pause').title=paused?'Reanudar (espacio)':'Pausar (espacio)'
   $('pause').setAttribute('aria-label',paused?'Reanudar':'Pausar')
+  $('pause').setAttribute('aria-pressed',String(paused))
   $('pause').classList.toggle('play',paused)
   $('live').classList.toggle('paused',paused)
   $('live').lastElementChild.textContent=paused?'En pausa':'En vivo'
 }
-const blocked=new Set('stoke soup save reset confirm vote edit create manage found rob murder simulate danger clue accuse rain gift crisis toggleShop deposit fire disconnect'.split(' '))
+const blocked=new Set('stoke soup save reset confirm vote edit create manage found rob murder simulate danger clue accuse rain gift crisis toggleShop deposit fire disconnect importSave'.split(' '))
 function action(value){
   const [act,param]=value.split(':'),id=Number(param)
   if(shared&&blocked.has(act))return
   if(act==='switchVilla'){save();location.href=shared?'/':'/?villa=comun';return}
-  if(act==='inside'){visit(w,id,icons);return}
+  if(act==='inside'){visit(w,id,icons,options.winter);return}
   if(act==='leaveRoom'){$('room').close();return}
   if($('room').open)$('room').close()
-  if(handle(act,id,param)){hud();return}
+  if(handle(act,id,param)){worldRev++;hud();return}
   if(act==='pause')changeSpeed(paused?speed:0)
   else if(act==='plus')zoom(1.3)
   else if(act==='minus')zoom(1/1.3)
@@ -396,10 +448,20 @@ function action(value){
     const b=feed.querySelector('[data-action=toggleLog]')
     b.title=hide?'Mostrar actividad':'Contraer actividad';b.setAttribute('aria-label',b.title)
   } else if(act==='vote'){
-    vote(w);save();render();toast(w.policy===4?'Sin votantes disponibles':'Medida aprobada · '+policies[w.policy][0])
+    vote(w);worldRev++;save();render();toast(w.policy===4?'Sin votantes disponibles':'Medida aprobada · '+policies[w.policy][0])
   } else if(act==='save'){save();if(!warned)toast('Ciudad guardada')}
-  else if(act==='confirm'){
-    disconnect();stopFollow();w=newWorld(Date.now()>>>0,madrid()%1440);syncTime(w);go();open(null);changeSpeed(1);save();nextBrain=0;toast('Comienza una nueva historia')
+  else if(act==='exportSave'){
+    const blob=new Blob([JSON.stringify({world:w,options,savedAt:Date.now()})],{type:'application/json'})
+    const a=document.createElement('a')
+    a.href=URL.createObjectURL(blob)
+    a.download='monteclaro-dia-'+day(w)+'.json'
+    a.click()
+    setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+    toast('Partida exportada')
+  } else if(act==='importSave'){
+    $('importFile')?.click()
+  } else if(act==='confirm'){
+    disconnect();stopFollow();w=newWorld(Date.now()>>>0,madrid()%1440);syncTime(w);worldRev++;go();open(null);changeSpeed(1);save();nextBrain=0;toast('Comienza una nueva historia')
   }else if(act in sections) open(panel===act?null:act)
   hud()
 }
@@ -412,13 +474,14 @@ document.addEventListener('change',e=>{
   const k=e.target.dataset.option
   if(k){
     options[k]=e.target.checked
+    if(k==='winter')document.body.classList.toggle('winter',options.winter)
     if(k==='cloud'){
       nextBrain=0
       state=options.cloud?'Conectando…':'Desactivada'
       if(!options.cloud)disconnect()
       if(!options.cloud)w.people.forEach(p=>{p.plan=null;p.idea=''})
     }
-    save();render()
+    worldRev++;save();render()
   }
 })
 addEventListener('keydown',e=>{
@@ -427,11 +490,11 @@ addEventListener('keydown',e=>{
   if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();action('pause')}
   if(e.key==='+'||e.key==='=')zoom(1.3)
   if(e.key==='-')zoom(1/1.3)
-  if(e.key.startsWith('Arrow')){
+  if(e.key.startsWith('Arrow')&&!$('drawer').contains(e.target)){
+    e.preventDefault()
     stopFollow()
     const offset=75/camera.z
-    camera.x+=e.key==='ArrowRight'?offset:e.key==='ArrowLeft'?-offset:0
-    camera.y+=e.key==='ArrowDown'?offset:e.key==='ArrowUp'?-offset:0
+    pan(e.key==='ArrowRight'?offset:e.key==='ArrowLeft'?-offset:0,e.key==='ArrowDown'?offset:e.key==='ArrowUp'?-offset:0)
   }
 })
 controls(select,open,stopFollow,action)
@@ -458,6 +521,7 @@ async function brain(){
     if(world!==w||!options.cloud)return
     applyCloud(w,data.planes,group.map(p=>p.id),data.model)
     group.forEach((p,i)=>{if(awake(w,p)&&!(p.agenda?.until>w.time))p.idea=data.lines[i]})
+    worldRev++
     state='Conectada · '+group.length+' vecinos · Voz activa'
   }catch{state='Sin conexión · Rutinas de respaldo'}
   finally{requesting=false}
@@ -470,7 +534,10 @@ function frame(t) {
   lastFrame=t
   if(document.hidden)return
   if(!paused) {
-    if(shared?syncShared():syncTime(w)){
+    const advanced=shared?syncShared():syncTime(w)
+    if(advanced){
+      worldRev++
+      if(!shared)save()
       hud()
       if(panel==='chat'&&w.people[selected].bed)render()
       if(panel==='people')renderPeople()
@@ -484,8 +551,8 @@ function frame(t) {
   if(t-lastPaint>1000/45) {draw(w,elapsed,options,realTime);lastPaint=t}
   if(t-lastInfo>900) {
     hud()
-    if(panel&&['winter','politics','works','person','economy','events','law','case','paper','stores'].includes(panel)&&!$('content').matches(':focus-within, :active'))render()
-    if($('room').open)refreshRoom(w,icons)
+    if(panel&&['winter','politics','works','person','economy','events','law','case','paper','stores'].includes(panel)&&(worldRev!==renderedRev||panel!==renderedPanel)&&!$('content').matches(':focus-within, :active')&&!$('content').querySelector('details[open]'))render()
+    if($('room').open)refreshRoom(w,icons,false,options.winter)
     lastInfo=t
   }
 }
@@ -495,7 +562,6 @@ document.addEventListener('visibilitychange',()=>{
   if(document.hidden){halt();hiddenAt=paused?0:Date.now();save()}
   else {resume(hiddenAt);hiddenAt=0;save()}
 })
-setInterval(()=>{if(!document.hidden&&!paused)save()},6000)
 ready.then(()=>{
   draw(w,0,options,0)
   $('loading').hidden=true
@@ -528,45 +594,47 @@ function editor(p){
 }
 function relative(id,role){
   const p=w.people[id]
-  return p?row(face(p),person(p),role+(p.dead?' · Falleció':''),'person:'+id,'›'):''
+  return p?row(face(p),esc(person(p)),role+(p.dead?' · Falleció':''),'person:'+id,'›'):''
 }
 function personal(p){
   return '<h3>Vida personal</h3>'+row(icon(2),pretty(p.coins)+' monedas',p.arrears?'Debe '+p.arrears+' de alquiler':'Sin deudas')+
     (p.story?'<p>'+esc(p.story)+'</p>':'')+(p.secret?'<details><summary>Secreto</summary><p>'+esc(p.secret)+'</p></details>':'')+
     '<p>Objetivo · '+goals[p.goal]+'<br>Honestidad '+p.honesty+' · Agresividad '+p.temper+'</p>'+
     (p.dead?'':choices(button('edit','Editar perfil','secondary'),button('home:'+p.address,'Ver casa','secondary')))+
-    w.shops.filter(s=>s.owner===p.id||s.staff.includes(p.id)).map(s=>row(icon(9),s.name,s.owner===p.id?'Propiedad':'Empleo','shop:'+s.id,'›')).join('')+
+    w.shops.filter(s=>s.owner===p.id||s.staff.includes(p.id)).map(s=>row(icon(9),esc(s.name),s.owner===p.id?'Propiedad':'Empleo','shop:'+s.id,'›')).join('')+
     relative(p.partner,p.marriedAt?'Matrimonio':'Pareja')+p.parents.map(i=>relative(i,'Progenitor')).join('')+p.children.map(i=>relative(i,'Descendiente')).join('')+
     (p.book.length?'<h3>Biografía</h3>'+p.book.slice(0,5).map(([time,text])=>'<p>Día '+(1+Math.floor(time/1440))+' · '+esc(text)+'</p>').join(''):'')
 }
 function propertyName(h){return barrios[barrio(h.x)][0]+' · Casa '+(h.id+1)}
 function shopView(s){
+  if(!s)return button('stores','Todas las tiendas')
   const owner=w.people[s.owner]
   const available=w.people.filter(p=>active(w,p)&&p.id!==s.owner&&!w.shops.some(t=>t.staff.includes(p.id)||t.owner===p.id))
-  return '<div class="face">'+icon(s.goods?7:9)+'<div><b>'+s.name+'</b><small>'+s.product+' · '+(isOpen(w,s)?'Abierto':'Cerrado')+' · 06:00–22:00</small></div></div>'+
+  return '<div class="face">'+icon(s.goods?7:9)+'<div><b>'+esc(s.name)+'</b><small>'+s.product+' · '+(isOpen(w,s)?'Abierto':'Cerrado')+' · 06:00–22:00</small></div></div>'+
     button('inside:'+(1+s.id),'Ver interior')+row(icon(2),s.cash+' en caja',s.sales+' ventas · '+s.stock+' unidades en tienda')+
+    (s.price<=w.taxes?'<p class="danger">Con el impuesto actual ('+w.taxes+' monedas), cada venta deja margen cero en caja.</p>':'')+
     choices(button('locateShop:'+s.id,'Ver en mapa'),button('toggleShop',s.opened?'Cerrar tienda':'Abrir tienda','secondary'))+
     form('price',num('price','Precio por unidad',s.price,25,1),'Actualizar precio')+
     relative(s.owner,'Propietario · '+(owner?.coins??0)+' monedas')+
     button('deposit','Aportar 20 monedas del dueño','secondary')+
-    '<h3>Empleo · Hasta 6 monedas por turno</h3>'+s.staff.map(id=>row(face(w.people[id]),person(w.people[id]),shared?'En plantilla':'Finalizar contrato',shared?'person:'+id:'fire:'+id,shared?'›':'×')).join('')+
+    '<h3>Empleo · Hasta 6 monedas por turno</h3>'+s.staff.map(id=>row(face(w.people[id]),esc(person(w.people[id])),shared?'En plantilla':'Finalizar contrato',shared?'person:'+id:'fire:'+id,shared?'›':'×')).join('')+
     (available.length&&s.staff.length<3?form('hire',choose('hire','Seleccionar empleado',available.map(p=>[p.id,person(p)])),'Contratar'):'')+
     '<p>Se reservan 12 monedas de la caja antes de pagar salarios. El dueño repone existencias a las 06:00 pagando una moneda por unidad. Cada venta aporta hasta '+w.taxes+' al tesoro.</p>'+button('stores','Todas las tiendas','secondary')
 }
 function caseView(c){
   if(!c)return button('law','Volver a Justicia')
-  return '<h3>Caso '+c.id+' · '+c.kind+'</h3><p>Día '+(1+Math.floor(c.time/1440))+' · '+clock(c.time)+' · '+c.area+' · '+c.status+'</p>'+
+  return '<h3>Caso '+c.id+' · '+c.kind+'</h3><p>Día '+(1+Math.floor(c.time/1440))+' · '+clock(c.time)+' · '+esc(c.area)+' · '+c.status+'</p>'+
     relative(c.victim,'Víctima')+relative(c.witness,'Testigo')+button('locateCase:'+c.id,'Ir al lugar','secondary')+
     (c.status!=='Abierto'?relative(c.culprit,'Responsable'):'')+
     '<h3>Investigación · '+c.clues.length+'/3</h3>'+
     ['Interrogar al testigo','Contrastar coartadas','Examinar el lugar'].map((txt,i)=>c.clues.includes(i)?'<p class="note">'+esc(c.facts[i])+'</p>':c.status==='Abierto'?button('clue:'+i,txt,'secondary'):'').join('')+
     (c.status==='Abierto'?'<h3>Tribunal</h3><p>Reúne dos pistas para acusar o deja que la guardia investigue.</p>'+c.suspects.map(id=>{
       const p=w.people[id]
-      return row(face(p),person(p),id===c.cleared?'Absuelto':c.clues.length>=2?'Presentar acusación':'Sospechoso',c.clues.length>=2&&id!==c.cleared?'accuse:'+id:'person:'+id,'›')
+      return row(face(p),esc(person(p)),id===c.cleared?'Absuelto':c.clues.length>=2?'Presentar acusación':'Sospechoso',c.clues.length>=2&&id!==c.cleared?'accuse:'+id:'person:'+id,'›')
     }).join(''):'')+button('law','Volver a Justicia','secondary')
 }
 function discussions(p){
-  return w.talks.filter(t=>!p||[t.a,t.b].includes(p.id)).slice(0,6).map(t=>'<p class="balloon"><b>'+clock(t.time)+' · '+w.people[t.a].name+'</b> '+esc(t.subject)+'</p><p class="balloon"><b>'+w.people[t.b].name+'</b> '+esc(t.answer)+'</p>').join('')
+  return w.talks.filter(t=>!p||[t.a,t.b].includes(p.id)).slice(0,6).map(t=>'<p class="balloon"><b>'+clock(t.time)+' · '+esc(w.people[t.a].name)+'</b> '+esc(t.subject)+'</p><p class="balloon"><b>'+esc(w.people[t.b].name)+'</b> '+esc(t.answer)+'</p>').join('')
 }
 function winterPanel(){
   const homes=households(w),warm=homes.filter(heated).length
@@ -581,7 +649,7 @@ function winterPanel(){
     '<h3>Olla de Navidad</h3>'+
     (w.winter.supper===day(w)-1?'<p class="note">Ya se ha servido la sopa de hoy.</p>':'<p>A las 20:30, si sobran provisiones, habrá sopa para los vecinos despiertos. Cada plato reduce el frío hasta 40 puntos.</p>'+
      (!shared&&guests?button('soup','Servir ahora · '+guests+' raciones'):''))+
-    (cold.length?'<h3>Vecinos con frío</h3>'+cold.map(p=>row(face(p),person(p),status(p),'person:'+p.id,p.cold+' %')).join(''):'<p class="note">Nadie tiene frío intenso ahora.</p>')+
+    (cold.length?'<h3>Vecinos con frío</h3>'+cold.map(p=>row(face(p),esc(person(p)),status(p),'person:'+p.id,p.cold+' %')).join(''):'<p class="note">Nadie tiene frío intenso ahora.</p>')+
     '<h3>Visitar los hogares</h3>'+homes.map(h=>row(icon(11),propertyName(h),hearth(h),'inside:'+(1+w.shops.length+h.id),'›')).join('')+
     toggle('snow','Nieve en el mapa','Mostrar copos en movimiento.')
 }
@@ -590,15 +658,16 @@ function extension(type){
   const p=w.people[selected]
   if(type==='rooms')return '<p>Entra en un edificio y toca los objetos para explorar. Elige a un vecino para conocer su historia.</p>'+rooms(w).map((r,i)=>row(icon(r.home?11:r.shop?9:6),esc(r.title),esc(r.note),'inside:'+i,'›')).join('')
   if(type==='create'||type==='edit')return editor(type==='edit'?p:null)
+  if(type==='chat'&&!active(w,p))return relative(p.id,status(p))+'<p>No puede conversar en este momento.</p>'+button('person:'+p.id,'Volver a su ficha','secondary')
   if(type==='chat'&&p.bed)return relative(p.id,status(p))+'<p>Vuelve a las '+clock(wakeTime(p))+' para conversar.</p>'
   if(type==='chat')return relative(p.id,status(p))+
-    (active(w,p)&&access?form('direct',field('message','Hablar con '+p.name+' · Gemini','','text','required maxlength="280" placeholder="¿Qué planes tienes hoy?" autocomplete="off"'),'Enviar')+
+    (active(w,p)&&access?form('direct',field('message','Hablar con '+esc(p.name)+' · Gemini','','text','required maxlength="280" placeholder="¿Qué planes tienes hoy?" autocomplete="off"'),'Enviar')+
     (p.conversation||[]).slice(0,3).map(t=>'<p class="balloon"><b>Tú</b> '+esc(t.message)+'</p><p class="balloon"><b>'+esc(p.name)+'</b> '+esc(t.answer)+'</p>').join(''):
     active(w,p)&&!shared?button('settings','Gemini · Acceso privado','secondary'):'')+
     '<p id="reply" class="balloon" aria-live="polite">'+esc(answer||p.idea||'¿De qué hablamos?')+'</p>'+
     (options.cloud?'<p>Pregúntale por…</p>'+choices(...['Trabajo','Comida','Descanso','Amigos','Obras','Paseos','Dinero','La guardia','Familia','Política'].map((t,i)=>button('ask:'+i,t,'secondary'))):'<p>Activa la IA en Ajustes para conversar.</p>')+
     '<h3>Últimas conversaciones</h3>'+(discussions(p)||'<p>Aún no ha hablado con otros vecinos.</p>')
-  if(type==='stores')return button('found','+ Abrir negocio')+w.shops.map(s=>row(icon(s.goods?7:9),s.name,(isOpen(w,s)?'Abierto':'Cerrado')+' · '+s.stock+' unidades · '+s.sales+' ventas','shop:'+s.id,s.price+' 🪙')).join('')+button('houses','Ver viviendas','secondary')
+  if(type==='stores')return button('found','+ Abrir negocio')+w.shops.map(s=>row(icon(s.goods?7:9),esc(s.name),(isOpen(w,s)?'Abierto':'Cerrado')+' · '+s.stock+' unidades · '+s.sales+' ventas','shop:'+s.id,s.price+' 🪙')).join('')+button('houses','Ver viviendas','secondary')
   if(type==='shop')return shopView(w.shops[detail])
   if(type==='found'){
     const owners=w.people.filter(p=>active(w,p)&&p.coins>=45&&!w.shops.some(s=>s.owner===p.id))
@@ -617,7 +686,7 @@ function extension(type){
   }
   if(type==='law')return choose('security','Nivel de delincuencia',modes,w.security)+'<p>La guardia investiga cada tres horas. En modo pacífico no se generan delitos nuevos.</p>'+
     (w.security?button('rob','Simular un robo','secondary')+button('murder','Simular un asesinato…','secondary danger'):'')+
-    '<h3>Expedientes</h3>'+(w.cases.map(c=>row(icon(12),'N.º '+c.id+' · '+c.kind,c.area+' · '+c.status,'case:'+c.id,c.clues.length+'/3')).join('')||'<p>La villa está tranquila.</p>')+
+    '<h3>Expedientes</h3>'+(w.cases.map(c=>row(icon(12),'N.º '+c.id+' · '+c.kind,esc(c.area)+' · '+c.status,'case:'+c.id,c.clues.length+'/3')).join('')||'<p>La villa está tranquila.</p>')+
     '<h3>Prisión</h3>'+(w.people.filter(q=>q.jail>w.time).map(q=>relative(q.id,'Sale el día '+(1+Math.floor(q.jail/1440))+' a las '+clock(q.jail))).join('')||'<p>Sin reclusos.</p>')
   if(type==='danger')return '<p>Un vecino adulto de esta partida morirá permanentemente. La guardia abrirá un caso y sus bienes pasarán a sus herederos.</p>'+button('simulate','Confirmar suceso')+button('law','Cancelar','secondary')
   if(type==='case')return caseView(w.cases.find(c=>c.id===detail))
@@ -637,7 +706,7 @@ document.addEventListener('submit',e=>{
   if(shared)return
   const f=e.target,d=Object.fromEntries(new FormData(f))
   if(f.id==='unlock'){unlock(d.code);f.reset();return}
-  if(f.id==='direct'){talkToResident(d.message);return}
+  if(f.id==='direct'){talkToResident(d.message,f);return}
   for(const key of Object.keys(d))if(!['name','last','story','secret'].includes(key))d[key]=Number(d[key])
   if('name' in d&&!clean(d.name,30))return toast('Escribe un nombre válido.')
   if(f.id==='resident'){
@@ -646,7 +715,14 @@ document.addEventListener('submit',e=>{
       const h=w.homes.find(h=>barrio(h.x)===d.area&&h.occupants.length<9)
       if(!h&&barrio(w.homes[p.address].x)!==d.area)return toast('Ese barrio está lleno.')
       if(h&&barrio(w.homes[p.address].x)!==d.area)moveIn(w,p,h.id)
-      Object.assign(p,{...d,name:clean(d.name,18),last:clean(d.last,20),secret:clean(d.secret,90),story:clean(d.story,170)})
+      const limits={avatar:[0,15],job:[0,7],trait:[0,3],age:[p.age<18?0:18,Math.max(90,p.age)],coins:[0,9999],goal:[0,4],honesty:[0,100],temper:[0,100],party:[0,3]}
+      for(const [k,[min,max]] of Object.entries(limits)){
+        if(Number.isInteger(d[k])&&d[k]>=min&&d[k]<=max)p[k]=d[k]
+      }
+      p.name=clean(d.name,18)||p.name
+      p.last=clean(d.last,20)||p.last
+      p.story=clean(d.story,170)
+      p.secret=clean(d.secret,90)
       select(p.id)
     }else{
       if(!w.homes.some(h=>barrio(h.x)===d.area&&h.occupants.length<9))return toast('El barrio está lleno. Prueba en otro.')
@@ -658,20 +734,50 @@ document.addEventListener('submit',e=>{
     nextBrain=0
   }else if(f.id==='business'){
     const owner=w.people[d.owner],h=w.homes[d.lot],key=d.product===5?'wood':'food'
-    if(owner.coins<45||!active(w,owner)||w[key]<24)return toast('Fondos o reservas insuficientes.')
+    if(!owner||!h||!Number.isInteger(d.price)||d.price<1||d.price>25||owner.coins<45||!active(w,owner)||w[key]<24)return toast('Fondos o reservas insuficientes.')
     owner.coins-=45;w[key]-=24
     const s=establish(w,clean(d.name,30),products[d.product],h.x-20,h.y+35,owner.id,d.price)
     news(w,9,owner.name+' abre '+s.name+'.',owner.id,'shop:'+s.id)
     detail=s.id;open('shop')
-  }else if(f.id==='price'){w.shops[detail].price=d.price;toast('Precio actualizado');render()}
-  else if(f.id==='hire'){
-    if(active(w,w.people[d.hire]))w.shops[detail].staff.push(d.hire)
+  }else if(f.id==='price'){
+    const s=w.shops[detail]
+    if(!s||!Number.isInteger(d.price)||d.price<1||d.price>25)return toast('Precio inválido (1–25).')
+    s.price=d.price;toast('Precio actualizado');render()
+  }else if(f.id==='hire'){
+    const s=w.shops[detail],cand=w.people[d.hire]
+    if(!s||!cand||s.staff.length>=3||d.hire===s.owner||s.staff.includes(d.hire)||!active(w,cand))return toast('No se puede contratar a este vecino.')
+    s.staff.push(d.hire)
     render()
-  }else if(f.id==='rent'){w.homes[detail].rent=d.rent;toast('Alquiler actualizado');render()}
-  save();hud()
+  }else if(f.id==='rent'){
+    const h=w.homes[detail]
+    if(!h||!Number.isInteger(d.rent)||d.rent<0||d.rent>20)return toast('Alquiler inválido (0–20).')
+    h.rent=d.rent;toast('Alquiler actualizado');render()
+  }
+  worldRev++;save();hud()
 })
 document.addEventListener('change',e=>{
-  if(!shared&&e.target.name==='security'){w.security=Number(e.target.value);save();render()}
+  if(!shared&&e.target.name==='security'){w.security=Number(e.target.value);worldRev++;save();render()}
+  if(!shared&&e.target.id==='importFile'){
+    const file=e.target.files?.[0]
+    if(!file)return
+    file.text().then(raw=>{
+      const data=JSON.parse(raw)
+      const incoming=data?.world
+      if(incoming?.version!==5||!Array.isArray(incoming.people)||!incoming.people.length||incoming.people.length>300||
+         !Array.isArray(incoming.homes)||!incoming.homes.length||!Array.isArray(incoming.shops)||!Number.isFinite(incoming.time))throw Error('Formato inválido')
+      updateTown(incoming);prepare(incoming);forgetPlans(incoming);disconnect();stopFollow()
+      w=incoming
+      if(data.options&&typeof data.options==='object'){
+        for(const k of ['names','night','cloud','pins','away','bubbles','snow','winter']){
+          if(typeof data.options[k]==='boolean')options[k]=data.options[k]
+        }
+        document.body.classList.toggle('winter',options.winter)
+      }
+      worldRev++;save();nextBrain=0;render();hud()
+      toast('Partida importada')
+    }).catch(()=>toast('Archivo de partida no válido.'))
+    e.target.value=''
+  }
 })
 async function ask(id){
   const p=w.people[selected],box=$('reply')
@@ -708,6 +814,7 @@ function handle(act,id){
   else if(act==='watch'){open(null);watched=true;cut(performance.now())}
   else if(act==='locateShop'||act==='locateCase'||act==='locateHome'){
     const dest=act==='locateShop'?s:act==='locateCase'?c:w.homes[id]
+    if(!dest)return true
     go(dest.x,dest.y,1.6);open(null);toast(dest.name??dest.area??propertyName(dest))
   }
   else if(act==='stoke'){
@@ -720,21 +827,22 @@ function handle(act,id){
     toast(soup(w,news)?'¡La sopa está servida!':'No hay raciones suficientes para todos.')
     render()
   }
-  else if(act==='toggleShop'){s.opened=!s.opened;render()}
+  else if(act==='toggleShop'){if(!s)return true;s.opened=!s.opened;render()}
   else if(act==='deposit'){
+    if(!s)return true
     const owner=w.people[s.owner]
     if(owner?.coins>=20){s.cash+=20;owner.coins-=20;render()}
     else toast('El dueño no dispone de 20 monedas.')
   }
-  else if(act==='fire'){s.staff=s.staff.filter(i=>i!==id);render()}
+  else if(act==='fire'){if(!s)return true;s.staff=s.staff.filter(i=>i!==id);render()}
   else if(act==='murder')open('danger')
   else if(act==='rob'||act==='simulate'){
     const crime=incident(w,act==='rob'?'Robo':'Asesinato')
     if(!crime){toast('Se necesitan seis adultos despiertos y libres y el modo realista o caótico.');open('law')}
     else {detail=crime.id;open('case')}
   }
-  else if(act==='clue'){investigate(w,c,id);render()}
-  else if(act==='accuse'){judge(w,c,id);render();toast(c.status==='Abierto'?'Absuelto · El caso sigue abierto':'Caso cerrado')}
+  else if(act==='clue'){if(!c)return true;investigate(w,c,id);render()}
+  else if(act==='accuse'){if(!c)return true;judge(w,c,id);render();toast(c.status==='Abierto'?'Absuelto · El caso sigue abierto':'Caso cerrado')}
   else if(['rain','gift','crisis'].includes(act)){
     let msg
     if(act==='rain'){w.drought=w.drought>w.time?0:w.time+1440;msg=w.drought?'Comienza la sequía. Las cosechas disminuyen.':'Vuelve la lluvia.'}

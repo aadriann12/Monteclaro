@@ -25,6 +25,12 @@ function realign(w,delta){
     if(p.agenda)p.agenda.until+=delta
     if(p.meet)p.meet+=delta
     if(p.plan!=null)p.planTime+=delta
+    if(p.scaredUntil>old)p.scaredUntil+=delta
+    if(p.lossUntil>old)p.lossUntil+=delta
+    if(p.jealousUntil>old)p.jealousUntil+=delta
+    if(p.supportUntil>old)p.supportUntil+=delta
+    if(p.lastCompany!=null)p.lastCompany+=delta
+    if(p.arrival!=null)p.arrival+=delta
   }
   for(const d of w.dialogues||[])d.until+=delta
 }

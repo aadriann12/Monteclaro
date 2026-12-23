@@ -1,13 +1,15 @@
 import { infer } from '../lib/network.js'
 import weights from '../lib/weights.js'
 import {lineFor,speak} from '../lib/voz.js'
+import {readJson} from '../lib/http.js'
 const integer = (x, max) => Number.isInteger(x) && x >= 0 && x <= max
 const tuple = (a, limits) => Array.isArray(a) && a.length === limits.length && limits.every((m,i)=>integer(a[i],m))
 const reply = (data,status=200) => Response.json(data,{status,headers:{'Cache-Control':'no-store'}})
 export async function POST(request) {
   if (request.headers.get('sec-fetch-site') === 'cross-site') return reply({error:'origen'},403)
-  if (!request.headers.get('content-type')?.startsWith('application/json') || +request.headers.get('content-length') > 12000) return reply({error:'formato'},400)
-  const data = await request.json().catch(()=>null)
+  if (!request.headers.get('content-type')?.startsWith('application/json')) return reply({error:'formato'},400)
+  const data = await readJson(request,12000)
+  if (!data) return reply({error:'formato'},400)
   if (!tuple(data?.city,[999999,23,999999,999999,999999,300,4,1]) ||
       !Array.isArray(data?.people) || data.people.length < 1 || data.people.length > 300 ||
       !data.people.every(p=>tuple(p,[7,3,100,100,100,3,5]))) return reply({error:'datos'},400)

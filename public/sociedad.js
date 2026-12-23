@@ -237,14 +237,18 @@ function death(w,p){
     const relative=w.people[id]
     if(relative&&!relative.dead){relative.lost=p.name;relative.lossUntil=w.time+2880}
   }
-  const heir=[p.partner,...p.children,...Object.keys(p.friends).map(Number)].map(i=>w.people[i]).find(q=>q&&!q.dead)
+  const topFriends=Object.keys(p.friends).sort((a,b)=>p.friends[b]-p.friends[a]).map(Number)
+  const heir=[p.partner,...p.children,...topFriends].map(i=>w.people[i]).find(q=>q&&!q.dead)
+  const adultHeir=[p.partner,...p.children,...topFriends].map(i=>w.people[i]).find(q=>q&&adult(q))
   const partner=w.people[p.partner]
   if(partner){delete partner.partner;delete partner.marriedAt;partner.mood=cap(partner.mood-35);record(w,partner,'Perdí a '+p.name+'.')}
   if(heir){heir.coins+=p.coins;record(w,heir,'Heredé '+p.coins+' monedas de '+p.name+'.')}
   else w.gold+=p.coins
   p.coins=0
   for(const q of w.people)delete q.friends[p.id]
-  p.plan=null;p.source=null
+  p.plan=null;p.source=null;p.shop=null
+  delete p.bed;delete p.agenda;delete p.meet
+  w.dialogues=w.dialogues?.filter(d=>d.a!==p.id&&d.b!==p.id)
   for(const h of w.homes){
     h.occupants=h.occupants.filter(id=>id!==p.id)
     if(h.owner===p.id)h.owner=heir?.id??null
@@ -252,7 +256,7 @@ function death(w,p){
   for(const s of w.shops) {
     s.staff=s.staff.filter(i=>i!==p.id)
     if(s.owner===p.id){
-      s.owner=heir?.id??s.staff[0]??w.people.find(q=>active(w,q))?.id
+      s.owner=adultHeir?.id??s.staff[0]??w.people.find(q=>active(w,q))?.id
       s.staff=s.staff.filter(i=>i!==s.owner)
     }
   }
@@ -305,10 +309,11 @@ export function judge(w,c,id){
   }
   c.status=p.dead?'Archivado':'Resuelto'
   if(!p.dead){
-    delete p.bed
+    delete p.bed;delete p.agenda;delete p.meet
     p.jail=Math.max(p.jail||0,w.time)+(c.kind==='Asesinato'?4320:720)
     p.route=[];p.node=nearest(794,348);[p.x,p.y]=points[p.node]
-    p.wait=0;p.action=2;p.plan=null;p.source=null
+    p.wait=0;p.action=2;p.plan=null;p.source=null;p.shop=null;p.idea=''
+    w.dialogues=w.dialogues?.filter(d=>d.a!==p.id&&d.b!==p.id)
     const back=Math.min(c.loss||0,p.coins)
     p.coins-=back
     const victim=w.people[c.victim]
@@ -362,7 +367,7 @@ export function societyTick(w,birth){
     }
   }
   for(const p of w.people){
-    if(p.jail&&w.time>=p.jail){delete p.jail;record(w,p,'Salí de prisión.');news(w,12,p.name+' ha recuperado la libertad.',p.id)}
+    if(p.jail&&w.time>=p.jail){delete p.jail;p.action=5;p.wait=1;record(w,p,'Salí de prisión.');news(w,12,p.name+' ha recuperado la libertad.',p.id)}
   }
 }
 export function advance(w,seconds,tick){
