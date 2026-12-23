@@ -93,7 +93,7 @@ export function finishTrip(w,p){
     p.fishing=(p.fishing||0)+1
     const catchSize=1+Number(p.job===3||p.fishing>=4)+Number(tool)
     w.food+=catchSize
-    note(w,p,id,'Pesqué en la laguna y traje '+catchSize+' raciones.')
+    note(w,p,id,'Pesqué en la laguna y traje '+(catchSize===1?'una ración.':catchSize+' raciones.'))
   }else if(id===1){
     const logs=tool?5:3
     w.wood+=logs;w.food++;v.regrow=w.time+55

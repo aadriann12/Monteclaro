@@ -222,7 +222,7 @@ function project(q){
 }
 function buildingState(l){
   const n=progress(w,l.id),current=activeSite(w)
-  if(n===shifts)return ['Pesca de orilla','Recolección',Number(w.vega.tools)+' herramientas disponibles',
+  if(n===shifts)return ['Pesca de orilla','Recolección',w.vega.tools===1?'Una herramienta disponible':Number(w.vega.tools)+' herramientas disponibles',
     ['Por sembrar','Necesita riego',w.time>=w.vega.ripe?'Listo para cosechar':'Creciendo · '+(w.vega.ripe-w.time)+' min'][w.vega.crop],
     'Música a partir de las 18:00'][l.id]
   if(current!==l)return 'Solar reservado'
@@ -253,11 +253,12 @@ function valleyView(){
 }
 function placeView(l){
   const q=w.vega.lots[l.id-2],building=progress(w,l.id)<shifts
-  const waiting=activeSite(w)!==l
+  const waiting=activeSite(w)!==l,visits=Number(w.vega.visits[l.id])
+  const unit=l.id===4?(visits===1?'concierto':'conciertos'):(visits===1?'tarea completada':'tareas completadas')
   return valleyArt+'<div class="vegaIntro"><h3>'+l.name+'</h3><strong>'+buildingState(l)+'</strong>'+
     (building?workStrip(l)+'<p>'+(waiting?'Se empezará cuando termine la obra anterior.':!canBuild(w,l.id)?'Faltan materiales o fondos. Se reserva la leña para las viviendas.':
       'Cada fase consume 6 de madera y 12 monedas. Se trabaja de día y pasa al menos una hora entre turnos terminados.')+'</p>':
-      '<p>'+Number(w.vega.visits[l.id])+(l.id===4?' conciertos':' tareas completadas')+'</p>')+
+      '<p>'+visits+' '+unit+'</p>')+
     '<p>'+l.desc+'</p></div>'+choices(button('visitSpot:'+l.id,'Ver en el mapa'),button('vega','Toda La Vega','secondary'))+
     '<h3>Actividad actual</h3>'+crewList(present(w,l.id))+
     (q&&q.work?'<h3>Quién ha construido aquí</h3>'+Object.entries(q.builders).sort((a,b)=>b[1]-a[1]).map(([id,count])=>row(face(w.people[id]),esc(person(w.people[id])),Number(count)+(count===1?' turno':' turnos'),'person:'+Number(id))).join(''):'')+valleyLog(l.id)
