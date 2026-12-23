@@ -2,11 +2,19 @@
 
 [Visitar la ciudad](https://monteclaro-vivo.vercel.app)
 
-Monteclaro empieza con 12 habitantes en una sola ciudad de cuatro barrios. Tiene cinco comercios, ocho viviendas compartidas y seis parcelas para nuevas obras. Caben hasta 60 personas vivas y se conservan hasta 300 fichas históricas por partida.
+Monteclaro empieza con 12 habitantes en una ciudad de cuatro barrios residenciales y La Vega al este. Tiene cinco comercios, ocho viviendas compartidas, seis parcelas en el casco urbano y tres solares al otro lado del puente. Caben hasta 60 personas vivas y se conservan hasta 300 fichas históricas por partida.
 
 ## Dos formas de visitar Monteclaro
 
 **Mi partida** es editable y vive en este navegador. **[Villa común](https://monteclaro-vivo.vercel.app/?villa=comun)** abre una historia pública independiente, de solo lectura y con hora de Madrid. La pausa de cada visitante solo detiene su vista. No se suben partidas ni mensajes privados a la villa común.
+
+## La Vega
+
+Pulsa **La Vega →** para cruzar el puente de La Ribera o **▶ Observar** para que la cámara siga a los vecinos y cambie de protagonista cada 26 segundos si hay varios de excursión. El martillo abre la lista de visitantes, las obras y el cuaderno. También puedes pulsar un lugar en el mapa para consultar su actividad y quién ha trabajado allí. Sin visitantes, la cámara espera en La Vega.
+
+La laguna ofrece pesca y el pinar aporta leña y moras desde el principio. Después se levantan, en orden, el Taller del Roble, el invernadero y el quiosco de música. Las herramientas mejoran la pesca y la recolección. El huerto necesita siembra, riego y cuatro horas de maduración antes de la cosecha. A partir de las 18:00 pueden reunirse al menos dos músicos para dar un concierto y estrechar lazos.
+
+Los vecinos salen de 07:00 a 21:00, y dejan de iniciar turnos de obra a las 19:30. Cada obra nueva necesita 32 turnos presenciales repartidos en cuatro fases. Cada fase consume 6 de madera y 12 monedas, sin gastar la reserva de una carga de calefacción por casa ocupada. Tras cada turno de 34 minutos hay una espera mínima de una hora antes de enviar a otra persona. El avance depende de las necesidades y los recursos de la villa. Estas rutinas no hacen peticiones adicionales a Gemini.
 
 ## Navidad en Monteclaro
 

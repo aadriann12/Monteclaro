@@ -46,6 +46,11 @@
       <button class="panel" data-action="manage" title="Editar la villa"><i data-icon="13"></i><b>Editar</b></button>
       <button class="panel" data-action="switchVilla" id="switchVilla" title="Villa común" aria-label="Villa común"><i data-icon="8"></i><b>Villa común</b></button>
     </div>
+    <div id="east" class="panel">
+      <button data-action="east" id="crossing" title="Ir a La Vega"><i data-icon="8"></i><span>La Vega →</span></button>
+      <button data-action="vega" title="Actividad y obras de La Vega" aria-label="Actividad de La Vega"><i data-icon="7"></i><b id="crew">0</b></button>
+      <button data-action="valleyWatch" aria-label="Observar La Vega">▶ Observar</button>
+    </div>
     <section class="panel feed">
       <header><button data-action="events"><i data-icon="10"></i>Actividad <span id="live"><em></em><span>En vivo</span></span></button>
       <button data-action="toggleLog" aria-label="Contraer actividad" title="Contraer actividad"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></header>
@@ -64,7 +69,7 @@
         <button data-action="minus" aria-label="Alejar" title="Alejar (-)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
         <button data-action="center" aria-label="Centrar mapa" title="Volver a la plaza"><svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5"/><path d="M9 12h6m-3-3v6"/></svg></button>
       </section>
-      <div class="panel mini"><canvas id="mini" aria-label="Minimapa. Pulsa para moverte." width="360" height="240"></canvas></div>
+      <div class="panel mini"><canvas id="mini" aria-label="Minimapa. Pulsa para moverte." width="360" height="136"></canvas></div>
     </aside>
     <div id="caption" hidden></div>
     <div id="toast" role="status" hidden></div>

@@ -330,3 +330,26 @@ body.winter .feed{background:linear-gradient(#1b4247fa,#132c36fa)}
 @media(max-width:960px) and (min-height:671px) and (max-height:740px){.extra button{padding-block:2px}.extra{gap:3px}}
 @media(max-width:555px){.brand b{font-size:clamp(16px,4.9vw,21px)}.brand>span{min-width:0}}
 @media(max-width:395px){.brand i{display:none}}
+
+/* El valle oriental */
+#mini,#content .overview{aspect-ratio:2626/992}
+#mini{height:auto;width:clamp(174px,16vw,253px)}
+#east{position:absolute;top:calc(var(--gap) + 77px);right:var(--gap);display:flex;align-items:center;padding:3px 4px 5px;font-weight:900;color:var(--gold);font-size:14px}
+#east button{padding:4px 9px;min-height:30px}
+#east button+button{border-left:1px solid var(--line);color:var(--mint)}
+#east i{width:22px;height:22px}
+#east button:hover{background:#ffffff17;border-radius:6px}
+body:has(#drawer:not([hidden])) #east{display:none}
+#content .shift{display:flex;gap:4px;margin:9px 0}
+#content .shift span{height:8px;flex:1;background:#0f2030;border-radius:4px;overflow:hidden}
+#content .shift b{display:block;height:100%;background:var(--gold)}
+#content .vegaIntro{padding:12px;background:#102633;border:1px solid #60927e;border-radius:10px}
+#content .vegaIntro h3{margin:0;color:var(--gold)}
+#content .vegaIntro p{margin:7px 0}
+#content .vegaIntro strong{color:var(--mint)}
+#content .regionArt{width:100%;display:block;aspect-ratio:2.55;image-rendering:pixelated;border-radius:9px;margin-bottom:10px}
+#caption{pointer-events:none}
+@media(max-width:960px){#east{top:calc(var(--gap) + 75px);font-size:13px}#east button{padding:2px 6px}}
+@media(max-width:555px){#east{top:120px}#east i{width:18px;height:18px}#crossing i{display:none}}
+@media(max-height:670px){#east{top:170px}}
+@media(max-height:520px){#east{top:86px}#east i{display:none}}

@@ -2,6 +2,10 @@
 
 Imágenes originales creadas con la herramienta integrada de generación de imágenes. Los recursos que necesita el juego están en `public/assets/`, codificados en WebP. El mapa de la villa recupera la primera ilustración.
 
+## La Vega · public/paisaje.js
+
+El terreno al este del puente, la laguna, los pinos, las plantas y las fases de obra se dibujan en Canvas. Los caminos comparten coordenadas con las rutas de los vecinos en `public/calles.js`. Una semilla de decoración independiente conserva la disposición del paisaje entre sesiones y estaciones sin cambiar las decisiones de los personajes.
+
 ## Villa actual · public/assets/villa.webp
 
 Create a stunning original 2D pixel-art playable town map background, landscape 16:10 composition edge to edge, no margins. A lush sunny green summer small medieval countryside village, cozy 16-bit pixel RPG, sharp visible deliberate chunky pixels (as though native 640x400), precise dark outline on objects, delightful crafted professional game sprite tiles with clear silhouettes, saturated vibrant greens, warm golden tan paths, shadows in rich dark teal. Top down THREE QUARTER bird's eye fixed orthographic RPG perspective, north is up, parallel verticals, see the fronts and tiled roofs. No sky or horizon. This is the actual game environment to walk around, NOT a framed illustration or diorama. 
@@ -40,4 +44,3 @@ Nunito y Pixelify Sans se sirven desde el propio proyecto. Sus licencias se incl
 ## Navidad en Monteclaro
 
 El módulo `public/navidad.js` dibuja las capas estacionales en Canvas sobre el escenario de la villa. Genera el manto de nieve, el abeto de la plaza, los adornos, las guirnaldas, los regalos, las luces, los copos, las estufas y la ropa de invierno. Se conserva el mapa base sin modificaciones. El minimapa y los paneles reutilizan el escenario de la temporada.
-

@@ -1,6 +1,7 @@
+import {panorama,vegaOverlay} from './paisaje.js'
 import {landscape,lights,flakes,scarf,roof} from './navidad.js'
 import {mind} from './mente.js'
-import {barrios,barrio,points} from './calles.js'
+import {barrios,barrio,points,mapWidth,mapHeight} from './calles.js'
 import {sites} from './mundo.js'
 const clamp=(v,l,h)=>Math.max(l,Math.min(v,h))
 const canvas=document.querySelector('#view'),ctx=canvas.getContext('2d',{alpha:false})
@@ -23,7 +24,7 @@ export const ready=Promise.all([map,sprites,objects,buildings].map(img=>img.deco
 const base=()=>Math.max(.82,Math.max(innerWidth/1480,innerHeight/925))
 let width=0,height=0,ratio=1,left,top,labels=[],targets=[],pointer,down=false
 export const camera={x:793,y:514,z:base(),follow:null,selected:null}
-const minZoom=()=>Math.min(width/1586,height/992)
+const minZoom=()=>Math.min(width/mapWidth,height/mapHeight)
 export function go(x=793,y=514,z=base()){
   Object.assign(camera,{x,y,z,follow:null})
   constrain()
@@ -35,9 +36,9 @@ export function pan(dx,dy){
 function constrain(){
   const c=camera
   c.z=clamp(c.z,minZoom(),Math.max(5,base()*1.8))
-  const dx=Math.min(793,width/2/c.z),dy=Math.min(496,height/2/c.z)
-  c.x=clamp(c.x,dx,1586-dx)
-  c.y=clamp(c.y,dy,992-dy)
+  const dx=Math.min(mapWidth/2,width/2/c.z),dy=Math.min(mapHeight/2,height/2/c.z)
+  c.x=clamp(c.x,dx,mapWidth-dx)
+  c.y=clamp(c.y,dy,mapHeight-dy)
   left=c.x-width/2/c.z
   top=c.y-height/2/c.z
 }
@@ -173,17 +174,23 @@ export function draw(world,phase,options,t) {
     c.x=fx;c.y=fy
   }
   constrain()
-  const ground=winter?landscape(map):map
+  const ground=panorama(winter?landscape(map):map,world,winter)
   targets=[];labels=[]
   ctx.fillStyle='#171d2d'
   ctx.fillRect(0,0,width,height)
   ctx.imageSmoothingEnabled=true
-  ctx.drawImage(ground,-left*z,-top*z,1586*z,992*z)
+  ctx.drawImage(ground,-left*z,-top*z,mapWidth*z,mapHeight*z)
   if(!reduce) ambience(t,z)
   ctx.imageSmoothingEnabled=true
   for(const q of [...world.projects,world.current].filter(Boolean)){
     const site=sites[q.site], [x,y]=screen(site.x,site.y)
-    sprite(buildings,q.end?q.type:5,x,y,115*z,110*z)
+    if(!q.end){
+      ctx.save()
+      const rise=(.22+.78*Math.min(1,q.work/q.need))*110*z
+      ctx.beginPath();ctx.rect(x-60*z,y-rise,120*z,rise);ctx.clip()
+      sprite(buildings,q.work/q.need<.55?5:q.type,x,y,115*z,110*z)
+      ctx.restore()
+    }else sprite(buildings,q.type,x,y,115*z,110*z)
     if(q.end&&winter)roof(ctx,x,y,z)
     if(!q.end) {
       ctx.fillStyle='#222437';ctx.fillRect(x-19*z,y,38*z,4*z)
@@ -192,11 +199,12 @@ export function draw(world,phase,options,t) {
     targets.push({x,y:y-55*z,r:55*z,site:q.site})
   }
 
+  const overview=z<=minZoom()+.01
+  vegaOverlay(ctx,world,screen,z,reduce?0:t,targets,overview,tag)
   if(winter){
     const [firX,firY]=screen(791,451)
     targets.push({x:firX,y:firY,box:[0,0,130*z,221*z],action:'winter'})
   }
-  const overview=z<=minZoom()+.01
   if(!overview){
     for(const s of world.shops){
       const [x,y]=screen(s.x,s.y)
@@ -294,15 +302,16 @@ export function draw(world,phase,options,t) {
   }
   if(!overview&&options.bubbles)voices(world,drawn,size,t)
   if(mini.offsetParent!==null){
-    if(miniKey!==ground){
+    if(miniKey!==ground||miniBg?.dataset.phase!==ground.dataset.phase){
       miniKey=ground
-      miniBg=document.createElement('canvas');miniBg.width=360;miniBg.height=240
-      miniBg.getContext('2d').drawImage(ground,0,0,360,240)
+      miniBg=document.createElement('canvas');miniBg.width=360;miniBg.height=136
+      miniBg.dataset.phase=ground.dataset.phase
+      miniBg.getContext('2d').drawImage(ground,0,0,360,136)
     }
     mc.drawImage(miniBg,0,0)
     mc.fillStyle='rgba(22,27,42,.35)'
-    mc.beginPath();mc.rect(0,0,360,240)
-    const frame=[left*360/1586,top*240/992,width/z*360/1586,height/z*240/992]
+    mc.beginPath();mc.rect(0,0,360,136)
+    const frame=[left*360/mapWidth,top*136/mapHeight,width/z*360/mapWidth,height/z*136/mapHeight]
     mc.rect(...frame);mc.fill('evenodd')
     mc.strokeStyle='#18192d';mc.lineWidth=7;mc.strokeRect(...frame)
     mc.strokeStyle='#fff6d8';mc.lineWidth=4;mc.strokeRect(...frame)
@@ -382,13 +391,21 @@ export function controls(select,open,stopFollow,act) {
   const move=e=>{
     const r=mini.getBoundingClientRect()
     stopFollow()
-    go((e.clientX-r.left)*1586/r.width,(e.clientY-r.top)*992/r.height,Math.max(camera.z,1.1))
+    go((e.clientX-r.left)*mapWidth/r.width,(e.clientY-r.top)*mapHeight/r.height,Math.max(camera.z,1.1))
   }
   mini.onpointerdown=e=>{mini.setPointerCapture(e.pointerId);move(e)}
   mini.onpointermove=e=>{if(mini.hasPointerCapture(e.pointerId))move(e)}
 }
 
-export function miniature(canvas,banner=false,winter=true){
+export function miniature(canvas,banner=false,winter=true,w){
   const ground=winter?landscape(map):map
   if(banner)return canvas.getContext("2d").drawImage(ground,240,255,730,305,0,0,canvas.width,canvas.height)
-  canvas.getContext('2d').drawImage(ground,0,0,canvas.width,canvas.height)}
+  canvas.getContext('2d').drawImage(panorama(ground,w,winter),0,0,canvas.width,canvas.height)}
+
+export function regionPreview(canvas,w,winter,l){
+  const ground=panorama(winter?landscape(map):map,w,winter)
+  const width=l?620:1040,height=width*canvas.height/canvas.width
+  const x=l?clamp(l.x-width/2,1586,mapWidth-width):1586
+  const y=l?l.y-height/2-75:35
+  canvas.getContext('2d').drawImage(ground,x,y,width,height,0,0,canvas.width,canvas.height)
+}
