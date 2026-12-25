@@ -76,9 +76,9 @@ export function socialExchange(w,p,q){
       }
     }
   }
-  // 3) Confidencias (activar p.secret cuando hay confianza alta)
+  // 3) Confidencias (activar p.secret cuando hay confianza media-alta)
   for(const [a,b] of [[p,q],[q,p]]){
-    if(a.secret&&!a.secretRevealed&&(a.friends[b.id]||0)>=65){
+    if(a.secret&&!a.secretRevealed&&(a.friends[b.id]||0)>=50){
       b.known??=[]
       if(!b.known.some(k=>k.about===a.id)){
         b.known.unshift({about:a.id,text:a.secret,from:a.id,time:w.time})

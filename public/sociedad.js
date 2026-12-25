@@ -1,4 +1,5 @@
-import {contact,conversation} from './mente.js'
+import {mind,contact} from './mente.js'
+import {dramaticDialogue,clearDrama,boycottsShop} from './drama.js'
 import {nearest,points,barrio,barrios,local} from './calles.js'
 
 export const goals=['Vivir al día','Tener una tienda','Ganar la alcaldía','Ser popular','Formar una familia']
@@ -111,8 +112,10 @@ export function openProject(w,q){
   }
 }
 function chooseShop(w,p,goods){
-  return w.shops.filter(s=>s.goods===goods&&isOpen(w,s)&&s.price<=p.coins)
-    .sort((a,b)=>score(a)-score(b))[0]
+  const open=w.shops.filter(s=>s.goods===goods&&isOpen(w,s)&&s.price<=p.coins)
+  const allowed=open.filter(s=>!boycottsShop(p,s))
+  const list=allowed.length?allowed:(p.full<25?open:[])
+  return list.sort((a,b)=>score(a)-score(b))[0]
   function score(s){return Math.hypot(s.x-p.x,s.y-p.y)+s.price*13-(p.regular===s.id?38:0)}
 }
 export function destination(w,p,a,dest){
@@ -184,14 +187,16 @@ export function chat(w,p,q){
   if(dialogue){
     w.dialogues=w.dialogues.filter(d=>d!==dialogue)
     w.talks.unshift({...dialogue,time:w.time})
-    w.talks.length=Math.min(30,w.talks.length)
+    w.talks.length=Math.min(40,w.talks.length)
     record(w,w.people[dialogue.a],w.people[dialogue.b].name+' me respondió «'+dialogue.answer+'»')
     record(w,w.people[dialogue.b],w.people[dialogue.a].name+' me dijo «'+dialogue.subject+'»')
     news(w,5,w.people[dialogue.a].name+' y '+w.people[dialogue.b].name+' hablaron en '+district(p)+'.',dialogue.a,'paper')
   }else{
-    const [subject,answer]=conversation(w,p,q)
-    w.talks.unshift({time:w.time,a:p.id,b:q.id,subject,answer})
-    w.talks.length=Math.min(30,w.talks.length)
+    const d=dramaticDialogue(w,p,q,{a:mind(w,p),b:mind(w,q)})
+    w.talks.unshift({time:w.time,a:p.id,b:q.id,subject:d.subject,answer:d.answer,
+      ...(d.reply?{reply:d.reply}:{}),...(d.closing?{closing:d.closing}:{}),
+      ...(d.tone?{tone:d.tone}:{}),...(d.tag?{tag:d.tag}:{})})
+    w.talks.length=Math.min(40,w.talks.length)
     const rumor=p.rumor||q.rumor
     if(rumor)p.rumor=q.rumor=rumor
   }
@@ -268,6 +273,7 @@ function death(w,p){
   for(const q of w.people)delete q.friends[p.id]
   p.plan=null;p.source=null;p.shop=null
   delete p.bed;delete p.agenda;delete p.meet;delete p.courting;delete p.careFor;delete p.together;delete p.sickUntil
+  clearDrama(p)
   w.dialogues=w.dialogues?.filter(d=>d.a!==p.id&&d.b!==p.id)
   for(const h of w.homes){
     h.occupants=h.occupants.filter(id=>id!==p.id)
@@ -330,6 +336,7 @@ export function judge(w,c,id){
   c.status=p.dead?'Archivado':'Resuelto'
   if(!p.dead){
     delete p.bed;delete p.agenda;delete p.meet;delete p.courting;delete p.careFor;delete p.together;delete p.sickUntil
+    clearDrama(p)
     delete p.trip
     p.jail=Math.max(p.jail||0,w.time)+(c.kind==='Asesinato'?4320:720)
     p.route=[];p.node=nearest(794,348);[p.x,p.y]=points[p.node]
@@ -373,7 +380,8 @@ export function encounter(w){
   for(const p of free){
     const q=free.find(q=>q.id>p.id&&Math.hypot(p.x-q.x,p.y-q.y)<72)
     if(!q)continue
-    p.friends[q.id]=q.friends[p.id]=Math.min(100,(p.friends[q.id]||0)+3)
+    const tense=!!(p.grudges?.[q.id]||q.grudges?.[p.id]||p.rival===q.id||q.rival===p.id)
+    if(!tense)p.friends[q.id]=q.friends[p.id]=Math.min(100,(p.friends[q.id]||0)+3)
     chat(w,p,q)
     return
   }

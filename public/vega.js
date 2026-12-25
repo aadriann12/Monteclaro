@@ -41,7 +41,7 @@ function note(w,p,id,msg,announce=false){
 export function excursion(w,p){
   const t=w.time%1440,v=w.vega
   if(!v||!awake(w,p)||p.trip||t<420||t>=1260||p.full<33||p.energy<33||p.cold>=48||p.scaredUntil>w.time||
-    p.agenda?.pending&&p.agenda.until>w.time||p.meet>w.time||p.nextTrip>w.time)return false
+    p.agenda?.pending&&p.agenda.until>w.time||p.meet>w.time||p.nextTrip>w.time||p.drama?.until>w.time)return false
   const site=activeSite(w)
   const busy=w.people.filter(q=>q.trip&&awake(w,q))
   if(busy.length>=Math.min(5,Math.ceil(w.people.filter(q=>awake(w,q)).length/2)))return false

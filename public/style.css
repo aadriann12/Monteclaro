@@ -364,3 +364,17 @@ body:has(#drawer:not([hidden])) #east{display:none}
 .taskCard{padding:10px;border-radius:9px;background:#ffffff08;border:1px solid var(--line);margin:8px 0}
 .taskCard.priority{border-color:var(--gold)}
 .taskCard p{margin:4px 0 8px}
+/* Drama, confesionario y diálogos por tono */
+.confession{padding:10px 12px;border-radius:10px;background:#2a1f36;border-left:4px solid #ff85c0;margin:8px 0;color:#ffeaf4;font-size:13px}
+.confession small{display:block;color:#ff9ccc;font-weight:900;text-transform:uppercase;letter-spacing:.5px;font-size:10px;margin-bottom:3px}
+.plotCard{padding:10px;border-radius:10px;background:#2b1e28;border:1px solid #ff7d6b55;margin:8px 0}
+.plotCard b{color:#ffda78}
+.plotCard p{margin:4px 0 8px;font-size:13px}
+.dramaTag{display:inline-block;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:900;margin-left:5px;background:#ffffff22;vertical-align:middle}
+#content .balloon.tone-tension{background:#4d2326;border-left:3px solid #ff6b6b}
+#content .balloon.tone-gossip{background:#34224a;border-left:3px solid #c694fa}
+#content .balloon.tone-flirt{background:#4a2338;border-left:3px solid #ff85c0}
+#content .balloon.tone-scheme{background:#463519;border-left:3px solid #ffca62}
+#content .balloon.tone-reconcile{background:#1d4238;border-left:3px solid #89e1ae}
+.chip.rose{color:#ff9ccc;border-color:#ff85c066}
+.chip.coral{color:#ff9d8f;border-color:#ff6b6b66}

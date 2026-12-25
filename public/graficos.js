@@ -60,6 +60,27 @@ export function drawRelations(canvas,w,focusId,mode='all',onPick){
         ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()
         ctx.restore()
       }
+      for(const gidStr of Object.keys(p.grudges||{})){
+        const gid=Number(gidStr)
+        if(!pos.has(gid)||w.people[gid]?.dead)continue
+        const [x2,y2]=pos.get(gid)
+        ctx.save()
+        ctx.strokeStyle='#ff6b6b'
+        ctx.lineWidth=1.8
+        ctx.setLineDash([3,3])
+        ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()
+        ctx.restore()
+      }
+      const crush=p.flirt!=null&&p.flirtUntil>w.time?p.flirt:p.courting
+      if(crush!=null&&pos.has(crush)&&!w.people[crush]?.dead){
+        const [x2,y2]=pos.get(crush)
+        ctx.save()
+        ctx.strokeStyle='#ff85c0'
+        ctx.lineWidth=2
+        ctx.setLineDash([2,3])
+        ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()
+        ctx.restore()
+      }
     }
   }
 

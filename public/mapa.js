@@ -4,6 +4,7 @@ import {lamps,panorama,vegaOverlay} from './paisaje.js'
 import {landscape,lights,flakes,scarf} from './navidad.js'
 import {temperature} from './invierno.js'
 import {weather} from './realismo.js'
+import {dramaIcons,toneIcons} from './drama.js'
 import {mind} from './mente.js'
 import {barrios,barrio,points,mapWidth,mapHeight} from './calles.js'
 const clamp=(v,l,h)=>Math.max(l,Math.min(v,h))
@@ -147,56 +148,103 @@ function resize(){
 }
 resize()
 addEventListener('resize',resize)
+const bubbleStyles={
+  tension:['#ffe8e4','#9d2f2b','#8f1f1b'],
+  gossip:['#f4eaff','#5f3585','#5b2b82'],
+  flirt:['#ffe9f2','#a03668','#96295d'],
+  scheme:['#fff2d6','#8a5a17','#824f0c'],
+  reconcile:['#e5fbf0','#276d4f','#1d6344'],
+  warm:['#fff9e6','#342238','#8c402c']
+}
 function voices(world,drawn,size,t){
   const limit=width<780?70:width<970?112:145
   const people=drawn.filter(({u,v,p})=>!p.bed&&p.age>=18&&u>limit&&u<width-30&&v>size+(width>780?173:211)&&v<height-88)
   if(!people.length)return
+  const maxBubbles=width<780?2:3
+  const placed=[],usedIds=new Set()
+  const overlaps=(a,b)=>a[0]<b[0]+b[2]+6&&a[0]+a[2]+6>b[0]&&a[1]<b[1]+b[3]+6&&a[1]+a[3]+6>b[1]
+  const drawBubble=(who,line,label,tone='warm')=>{
+    if(!line||placed.length>=maxBubbles||usedIds.has(who.p.id))return false
+    const max=Math.min(196,width-103),lines=['']
+    ctx.font='800 13px Nunito'
+    for(const word of line.split(' ')){
+      const trial=(lines.at(-1)+' '+word).trim()
+      if(ctx.measureText(trial).width<=max)lines[lines.length-1]=trial
+      else if(lines.length===3){lines[2]=lines[2]+'…';break}
+      else lines.push(word)
+    }
+    const w=Math.min(max,Math.max(...[label,...lines].map(l=>ctx.measureText(l).width)))+24,h=33+16*lines.length
+    let x=Math.round(clamp(who.u-w/2,limit-13,width-w-9)),y=Math.round(who.v-size-h-10)
+    const board=targets.find(o=>o.sign&&Math.abs(o.x-x-w/2)<(o.box[2]+w)/2&&Math.abs(o.y-y-h/2)<(h+o.box[3])/2)
+    if(board){
+      const edge=board.x+board.box[2]/2+6
+      const before=board.x-board.box[2]/2-w-6
+      if(edge+w<width-9)x=Math.round(edge)
+      else if(before>limit-13)x=Math.round(before)
+      else y=Math.round(board.y-h-22)
+    }
+    const box=[x,y,w,h]
+    if(placed.some(b=>overlaps(box,b)))return false
+    const [fill,stroke,labelColor]=bubbleStyles[tone]||bubbleStyles.warm
+    const tip=clamp(who.u,x+13,x+w-13)
+    ctx.save()
+    ctx.strokeStyle=stroke;ctx.lineWidth=2.5
+    ctx.fillStyle=fill
+    ctx.beginPath();ctx.roundRect(x,y,w,h,11);ctx.fill();ctx.stroke()
+    ctx.beginPath();ctx.moveTo(tip-7,y+h-1);ctx.lineTo(tip,y+h+7);ctx.lineTo(tip+7,y+h-1);ctx.stroke();ctx.fill()
+    ctx.textAlign='left';ctx.fillStyle='#32243b'
+    lines.forEach((l,i)=>ctx.fillText(l,x+12,y+36+i*16,w-24))
+    ctx.font='1000 13px Nunito';ctx.fillStyle=labelColor;ctx.fillText(label,x+12,y+19,w-24)
+    ctx.restore()
+    targets.push({x:x+w/2,y:y+h/2,box,id:who.p.id})
+    placed.push(box);usedIds.add(who.p.id)
+    return true
+  }
+
+  // 1) Escenas recientes de 2-4 réplicas (priorizando tensión, chisme, coqueteo y complot)
+  const talks=world.talks.filter(d=>world.time-d.time<4&&world.time>=d.time&&
+    people.some(q=>q.p.id===d.a||q.p.id===d.b))
+    .sort((x,y)=>Number(y.tone&&y.tone!=='warm')-Number(x.tone&&x.tone!=='warm')||y.time-x.time)
+  for(const d of talks){
+    if(placed.length>=maxBubbles)break
+    const turns=[
+      {who:d.a,other:d.b,text:d.subject},
+      {who:d.b,other:d.a,text:d.answer},
+      d.reply?{who:d.a,other:d.b,text:d.reply}:null,
+      d.closing?{who:d.b,other:d.a,text:d.closing}:null
+    ].filter(Boolean)
+    if(!turns.length)continue
+    const turn=turns[Math.floor(t/3600)%turns.length]
+    const who=people.find(q=>q.p.id===turn.who)||people.find(q=>q.p.id===d.a||q.p.id===d.b)
+    if(!who)continue
+    const prefix=toneIcons[d.tone]?toneIcons[d.tone]+' ':''
+    const otherName=world.people[turn.other]?.name||''
+    drawBubble(who,turn.text,prefix+who.p.name+' → '+otherName,d.tone||'warm')
+  }
+
+  // 2) Vecino seguido/seleccionado o en plena misión dramática
   const focus=people.find(q=>q.focus)
-  let who=focus,line,label
-  const recent=world.talks.find(d=>world.time-d.time<2&&world.time>=d.time&&
-    people.some(q=>d.a===q.p.id)&&people.some(q=>d.b===q.p.id)&&
-    Math.hypot(world.people[d.a].x-world.people[d.b].x,world.people[d.a].y-world.people[d.b].y)<115)
-  if(!focus&&recent&&t%22000<11200){
-    const first=t%22000<5600
-    who=people.find(q=>q.p.id===(first?recent.a:recent.b))
-    line=first?recent.subject:recent.answer
-    label=who.p.name+' → '+world.people[first?recent.b:recent.a].name
-  }else{
-    if(!focus&&t%12500>8200)return
-    who??=people[Math.floor(t/12500)%Math.min(3,people.length)]
-    line=mind(world,who.p).thought
-    label=who.p.name+' piensa…'
+  if(focus&&!usedIds.has(focus.p.id)){
+    const m=mind(world,focus.p)
+    const tone=focus.p.drama?.kind==='confront'?'tension':focus.p.drama?.kind==='gossip'?'gossip':focus.p.drama?.kind==='flirt'?'flirt':focus.p.drama?.kind==='campaign'?'scheme':focus.p.drama?.kind==='reconcile'?'reconcile':'warm'
+    drawBubble(focus,m.thought,focus.p.name+' · '+m.label,tone)
   }
-  if(!line)return
-  const max=Math.min(196,width-103),lines=['']
-  ctx.font='800 13px Nunito'
-  for(const word of line.split(' ')){
-    const trial=(lines.at(-1)+' '+word).trim()
-    if(ctx.measureText(trial).width<=max)lines[lines.length-1]=trial
-    else if(lines.length===3){lines[2]=lines[2]+'…';break}
-    else lines.push(word)
+  for(const item of people){
+    if(placed.length>=maxBubbles)break
+    if(!(item.p.drama?.until>world.time))continue
+    const m=mind(world,item.p)
+    const tone=item.p.drama.kind==='confront'?'tension':item.p.drama.kind==='gossip'?'gossip':item.p.drama.kind==='flirt'?'flirt':item.p.drama.kind==='campaign'?'scheme':item.p.drama.kind==='reconcile'?'reconcile':'tension'
+    drawBubble(item,m.thought,(dramaIcons[item.p.drama.kind]||'')+' '+item.p.name+' · '+m.label,tone)
   }
-  const w=Math.min(max,Math.max(...[label,...lines].map(l=>ctx.measureText(l).width)))+24,h=33+16*lines.length
-  let x=Math.round(clamp(who.u-w/2,limit-13,width-w-9)),y=Math.round(who.v-size-h-10)
-  const board=targets.find(o=>o.sign&&Math.abs(o.x-x-w/2)<(o.box[2]+w)/2&&Math.abs(o.y-y-h/2)<(h+o.box[3])/2)
-  if(board){
-    const edge=board.x+board.box[2]/2+6
-    const before=board.x-board.box[2]/2-w-6
-    if(edge+w<width-9)x=Math.round(edge)
-    else if(before>limit-13)x=Math.round(before)
-    else y=Math.round(board.y-h-22)
+
+  // 3) Un pensamiento ambiental si queda hueco
+  if(placed.length<maxBubbles&&t%12500<8200){
+    const pick=people.filter(q=>!usedIds.has(q.p.id))
+    if(pick.length){
+      const who=pick[Math.floor(t/12500)%Math.min(4,pick.length)]
+      drawBubble(who,mind(world,who.p).thought,who.p.name+' piensa…','warm')
+    }
   }
-  const tip=clamp(who.u,x+13,x+w-13)
-  ctx.save()
-  ctx.strokeStyle='#342238';ctx.lineWidth=2.5
-  ctx.fillStyle=recent&&!focus?'#ffedb9':'#fff9e6'
-  ctx.beginPath();ctx.roundRect(x,y,w,h,11);ctx.fill();ctx.stroke()
-  ctx.beginPath();ctx.moveTo(tip-7,y+h-1);ctx.lineTo(tip,y+h+7);ctx.lineTo(tip+7,y+h-1);ctx.stroke();ctx.fill()
-  ctx.textAlign='left';ctx.fillStyle='#32243b'
-  lines.forEach((l,i)=>ctx.fillText(l,x+12,y+36+i*16,w-24))
-  ctx.font='1000 13px Nunito';ctx.fillStyle='#8c402c';ctx.fillText(label,x+12,y+19,w-24)
-  ctx.restore()
-  targets.push({x:x+w/2,y:y+h/2,box:[x,y,w,h],id:who.p.id})
 }
 export function draw(world,phase,options,t) {
   const c=camera, z=c.z, winter=options.winter!==false
@@ -343,6 +391,10 @@ export function draw(world,phase,options,t) {
       if(p.sickUntil>world.time){
         ctx.fillStyle='#85dfff';ctx.strokeStyle='#152436';ctx.lineWidth=1.5
         ctx.beginPath();ctx.arc(u-s*.28,v-s*.68-bob,Math.max(3,s*.1),0,Math.PI*2);ctx.fill();ctx.stroke()
+      }
+      if(p.drama?.until>world.time&&dramaIcons[p.drama.kind]){
+        ctx.font='13px Nunito';ctx.textAlign='center'
+        ctx.fillText(dramaIcons[p.drama.kind],u+s*.34,v-s*.88-bob)
       }
     }
     if(darkness>.25&&p.route.length){

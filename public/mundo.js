@@ -1,6 +1,7 @@
 import {initVega,excursion,finishTrip,tripStatus} from './vega.js'
 import {initVida,vidaTick,walkVisitor,boardBoost,advanceBoard,gainXp,rankOf,childStep,festival} from './vida.js'
 import {initRealismo,realismoTick,socialExchange,deliverCare,weather} from './realismo.js'
+import {initDrama,dramaTick,dramaGoal,resolveDramaEncounter,clearDrama} from './drama.js'
 import {prepare,winterMinute,needWarmth,storm,soup} from './invierno.js'
 import {mind} from './mente.js'
 import {resting,syncMadrid} from './reloj.js'
@@ -84,6 +85,7 @@ export function newWorld(seed=5102,minute=590) {
   initVega(w)
   initVida(w)
   initRealismo(w)
+  initDrama(w)
   return w
 }
 export function createCitizen(w,{area=1,addr,name,last,avatar,job,trait,age,coins,goal,honesty,temper,party,story,secret}={}){
@@ -163,10 +165,12 @@ function decide(w,p) {
     if(sick){p.careFor=sick.id;a=3;careDest=sick.home}
     else delete p.careFor
   }else delete p.careFor
+  const dm=!intent?.pending&&!joining&&p.full>22&&p.energy>18&&!(p.sickUntil>w.time)&&!needWarmth(p)&&emotion.fear<=48&&careDest==null?dramaGoal(w,p):null
+  if(dm)a=dm.action
   if(a===4 && !w.current || a===1 && !w.food) a=0
   if(a===2&&p.energy>=80&&emotion.fear<=48&&!needWarmth(p)&&!(p.sickUntil>w.time))a=5
-  if(a===5&&((storm(w.time)&&p.cold>=35)||(weather(w).bad&&p.cold>=25)))a=2
-  p.source=a===proposal?p.model:null
+  if(a===5&&!dm&&((storm(w.time)&&p.cold>=35)||(weather(w).bad&&p.cold>=25)))a=2
+  p.source=!dm&&a===proposal?p.model:null
   if(p.source){
     if(joining)delete p.meet
     w.executed++
@@ -190,8 +194,8 @@ function decide(w,p) {
       if(distance(p.node,meeting)<155) dest=meeting
     }
   }
-  dest=careDest??destination(w,p,a,dest)
-  if(a===3&&careDest==null&&!joining&&emotion.need===3){
+  dest=dm?.dest??careDest??destination(w,p,a,dest)
+  if(a===3&&careDest==null&&!dm&&!joining&&emotion.need===3){
     const friend=w.people[p.partner]??w.people.find(q=>q!==p&&awake(w,q)&&!q.route.length)
     if(friend&&awake(w,friend))dest=friend.route.at(-1)??friend.node
   }
@@ -202,7 +206,7 @@ function decide(w,p) {
     }else delete p.together
   }else if(a!==5)delete p.together
   p.route=path(p.node,dest)
-  p.wait=joining&&a===3?5:careDest!=null?6:a===2?45:a===5?1:a===3?3:a===1?12:20+Math.floor(rand(w)*20)
+  p.wait=dm?dm.wait:joining&&a===3?5:careDest!=null?6:a===2?45:a===5?1:a===3?3:a===1?12:20+Math.floor(rand(w)*20)
 }
 function eat(w,p,onRoad=false) {
   const subsidy=w.policy===0&&w.gold>0
@@ -217,18 +221,22 @@ function eat(w,p,onRoad=false) {
 }
 function bond(w,p) {
   const meeting=w.dialogues?.find(d=>d.until>w.time&&[d.a,d.b].includes(p.id))
-  const candidates=w.people.filter(q=>q!==p&&awake(w,q)&&!q.route.length&&Math.hypot(p.x-q.x,p.y-q.y)<28)
-  const other=candidates.find(q=>meeting&&[meeting.a,meeting.b].includes(q.id))??candidates[0]
+  const reach=p.drama?.target!=null?42:28
+  const candidates=w.people.filter(q=>q!==p&&awake(w,q)&&!q.route.length&&Math.hypot(p.x-q.x,p.y-q.y)<(q.drama?.target===p.id?42:reach))
+  const other=candidates.find(q=>p.drama?.target===q.id||q.drama?.target===p.id)
+    ??candidates.find(q=>meeting&&[meeting.a,meeting.b].includes(q.id))??candidates[0]
   if(!other) return
-  p.friends[other.id]=other.friends[p.id]=Math.min(100,(p.friends[other.id]||0)+10)
-  const sundayBonus=festival(w).id==='sunday'&&festival(w).active?4:0
-  p.mood=limit(p.mood+9+sundayBonus)
-  other.mood=limit(other.mood+7+sundayBonus)
   const meal=p.action===1&&other.action===1&&w.food>0&&!other.served
   if(meal) {eat(w,other);other.served=true}
   chat(w,p,other)
-  socialExchange(w,p,other)
-  const changed=rand(w)<.32 && p.party!==other.party
+  const res=resolveDramaEncounter(w,p,other,meal)
+  p.friends[other.id]=limit((p.friends[other.id]||0)+res.deltaP)
+  other.friends[p.id]=limit((other.friends[p.id]||0)+res.deltaQ)
+  const sundayBonus=festival(w).id==='sunday'&&festival(w).active?4:0
+  p.mood=limit(p.mood+res.moodP+sundayBonus)
+  other.mood=limit(other.mood+res.moodQ+sundayBonus)
+  if(res.tone==='warm'||res.tone==='reconcile')socialExchange(w,p,other)
+  const changed=res.tone==='warm'&&rand(w)<.32 && p.party!==other.party
   if(changed) {
     p.party=other.party
     const area=barrios[barrio(p.x,p.y)][0]
@@ -243,9 +251,10 @@ function bond(w,p) {
     w.debates.length=Math.min(12,w.debates.length)
     memory(w,p,other.name+' me convenció de apoyar «'+policies[p.party][0]+'».')
   }
-  memory(w,other,(meal?'Compartí mesa con ':'Hablé con ')+p.name+'.')
-  memory(w,p,(meal?'Compartí mesa con ':'Hablé con ')+other.name+'.')
-  if(w.time-w.events[0]?.time>=2) log(w,meal?3:changed?12:5,p.name+' y '+other.name+(meal?' compartieron mesa.':changed?' debatieron en la calle.':' charlaron un rato.'),p.id)
+  const verb=res.tone==='tension'?'discutieron en la calle.':res.tone==='gossip'?'cuchichearon en un rincón.':res.tone==='flirt'?'coquetearon.':res.tone==='scheme'?'conspiraron sobre la plaza.':res.tone==='reconcile'?'hicieron las paces.':meal?'compartieron mesa.':changed?'debatieron en la calle.':'charlaron un rato.'
+  memory(w,other,(meal?'Compartí mesa con ':res.tone==='tension'?'Discutí con ':'Hablé con ')+p.name+'.')
+  memory(w,p,(meal?'Compartí mesa con ':res.tone==='tension'?'Discutí con ':'Hablé con ')+other.name+'.')
+  if(w.time-w.events[0]?.time>=2) log(w,meal?3:res.tone==='tension'?12:changed?12:5,p.name+' y '+other.name+' '+verb,p.id)
 }
 function finish(w,p) {
   if(p.trip){finishTrip(w,p);decide(w,p);return}
@@ -367,6 +376,7 @@ function sleepRoutine(w,p,instant=false){
     p.bed='return'
     p.plan=p.source=p.shop=null;p.idea='';p.served=false
     delete p.meet;delete p.agenda;delete p.careFor;delete p.together
+    clearDrama(p)
     w.dialogues=w.dialogues?.filter(d=>d.a!==p.id&&d.b!==p.id)
     p.action=2;p.wait=0
     const [x,y]=points[p.node]
@@ -419,6 +429,7 @@ export function tick(w,visible=false) {
   winterMinute(w,news)
   vidaTick(w,jobs)
   realismoTick(w)
+  dramaTick(w)
   if(minute===1230&&w.food>=population(w)*3)soup(w,news)
   if(minute===1350)log(w,15,'Son las 22:30. Los vecinos empiezan a volver a casa.')
   if(minute===360)log(w,1,'Son las 06:00. Los primeros vecinos se despiertan.')
@@ -464,6 +475,7 @@ export function updateTown(w){
   initVega(w)
   initVida(w)
   initRealismo(w)
+  initDrama(w)
   for(const entry of [...w.events,...w.news]){
     entry.text=entry.text.replace(/^Abre el mercado de [A-Z][a-z]+\./,'Abre el mercado de Monteclaro.').replace(/^Amanece en [A-Z][a-z]+\./,'Amanece en Monteclaro.')
   }

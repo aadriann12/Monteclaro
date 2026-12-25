@@ -26,6 +26,14 @@ function realign(w,delta){
     w.visitor.until+=delta
   }
   for(const m of w.playerMarks||[])m.time+=delta
+  if(w.drama){
+    if(w.drama.nextBeat>old)w.drama.nextBeat+=delta
+    for(const pl of w.drama.plots||[]){
+      pl.started+=delta;pl.updated+=delta
+      if(pl.resolved!=null)pl.resolved+=delta
+    }
+    for(const g of w.drama.gossip||[])g.time+=delta
+  }
   if(w.vega){
     for(const key of ['nextVisit','nextBuild','ripe','regrow'])if(w.vega[key]>old)w.vega[key]+=delta
   }
@@ -33,6 +41,9 @@ function realign(w,delta){
     if(p.nextTrip>old)p.nextTrip+=delta
     if(p.jail>old)p.jail+=delta
     if(p.sickUntil>old)p.sickUntil+=delta
+    if(p.drama?.until>old)p.drama.until+=delta
+    if(p.flirtUntil>old)p.flirtUntil+=delta
+    if(p.avoidUntil>old)p.avoidUntil+=delta
     if(p.agenda)p.agenda.until+=delta
     if(p.meet)p.meet+=delta
     if(p.plan!=null)p.planTime+=delta

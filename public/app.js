@@ -1,4 +1,5 @@
 import {weather,profileOf,notePlayerAction,addGrudge,initRealismo} from './realismo.js'
+import {initDrama,activePlots,confessionFor,factionsOf,sparkRumor,hostConfessionNight,provokeRivalry,relocateResident,dramaTargets,dramaLabels,toneIcons} from './drama.js'
 import {buildRecap,festival,prioritizeTask,tradeVisitor,rankOf,initVida} from './vida.js'
 import {drawRelations,drawCharts} from './graficos.js'
 import {sound} from './sonido.js'
@@ -210,11 +211,15 @@ function citizenView(p) {
   return '<div class="face">'+face(p)+'<div><b>'+esc(person(p))+'</b><small>'+(p.age<18?'Infancia':jobs[p.job]+(rank?' · '+rank.name:''))+' · '+p.age+' años'+' · '+traits[p.trait]+'</small><small>'+place(p)+'</small></div></div>'+
     '<p class="note">'+status(p)+(ai?' · '+esc(p.source):'')+'</p>'+
     (p.dead?'<p>Su historia queda en el archivo de la villa.</p>':'<p class="balloon"><b>'+m.label+'</b><br>«'+esc(m.thought)+'»</p>'+
+    '<div class="confession"><small>En el confesionario</small>«'+esc(confessionFor(w,p))+'»</div>'+
     '<div class="chips"><span class="chip">'+prof.socialLabel+'</span><span class="chip">Le gusta '+prof.favSpot+'</span><span class="chip">Habla '+prof.voiceStyle+'</span>'+
+      (p.drama?.until>w.time?'<span class="chip coral">'+esc(dramaLabels[p.drama.kind]||p.drama.kind)+' → '+esc(w.people[p.drama.target]?.name||'')+'</span>':'')+
+      (p.flirt!=null&&p.flirtUntil>w.time&&w.people[p.flirt]?'<span class="chip rose">Tonteo con '+esc(w.people[p.flirt].name)+'</span>':'')+
       (p.sickUntil>w.time?'<span class="chip gold">Resfriado</span>':'')+
       (p.courting!=null&&w.people[p.courting]?'<span class="chip gold">Cortejando a '+esc(w.people[p.courting].name)+'</span>':'')+
       (p.secretRevealed?'<span class="chip">Secreto conocido en la plaza</span>':'')+'</div>'+
     (p.bed?button('home:'+p.address,'Ver vivienda','secondary'):(canFollow||canChat)?choices(...[canFollow?button('follow','Seguir'):'',canChat?button('chat','Conversar','secondary'):''].filter(Boolean)):'')+
+    (!shared?'<details><summary>Cambiar de casa (El Súper)</summary>'+form('moveHouse',choose('home','Nueva vivienda',w.homes.map(h=>[h.id,propertyName(h)+' ('+h.occupants.length+'/9)']),p.address),'Mudar a '+esc(p.name))+'</details>':'')+
     (rank?'<div class="chips"><span class="chip gold">'+rank.name+'</span><span class="chip">'+(p.xp||0)+' exp.</span></div>'+(rank.next?meter('Progreso hacia siguiente grado',Math.round(((p.xp||0)/rank.next)*100),(p.xp||0)+' / '+rank.next,'#ffda78'):''):'')+
     '<p>Rutina nocturna · '+clock(bedtime(p))+' – '+clock(wakeTime(p))+'</p>'+
     '<p class="winterNote">❄ '+(p.bed==='asleep'?'En casa':p.layers===2?'Abrigo, gorro y bufanda':'Abrigo y bufanda')+' · '+hearth(w.homes[p.address])+'</p>'+
@@ -435,7 +440,7 @@ function settings(){
     '<input type="file" id="importFile" accept="application/json" hidden>'+
     button('reset','Reiniciar ciudad','secondary danger')
 }
-const sections={recap:[12,'Mientras no estabas'],relations:[5,'Relaciones y familia'],board:[12,'Tablón vecinal'],visitor:[8,'Visitante'],chronicle:[10,'Crónica y gráficas'],vega:[8,'La Vega'],spot:[8,'Lugar de La Vega'],winter:[11,'Navidad en Monteclaro'],rooms:[11,'Interiores'],danger:[12,'Confirmar suceso'],create:[0,'Nuevo habitante'],manage:[13,'Editar la villa'],paper:[12,'El diario'],law:[0,'Justicia'],case:[12,'Expediente'],stores:[9,'Tiendas'],shop:[9,'Negocio'],houses:[11,'Viviendas'],home:[11,'Vivienda'],chat:[5,'Conversación'],edit:[13,'Editar vecino'],found:[9,'Nuevo negocio'],map:[8,'Mapa de Monteclaro'],people:[null,'Habitantes'],politics:[6,'Gobierno'],works:[7,'Obras'],economy:[9,'Economía'],person:[null,'Habitante'],events:[10,'Actividad'],settings:[14,'Ajustes'],reset:[11,'Reiniciar ciudad']}
+const sections={drama:[5,'Tramas y salseo'],recap:[12,'Mientras no estabas'],relations:[5,'Relaciones y familia'],board:[12,'Tablón vecinal'],visitor:[8,'Visitante'],chronicle:[10,'Crónica y gráficas'],vega:[8,'La Vega'],spot:[8,'Lugar de La Vega'],winter:[11,'Navidad en Monteclaro'],rooms:[11,'Interiores'],danger:[12,'Confirmar suceso'],create:[0,'Nuevo habitante'],manage:[13,'Editar la villa'],paper:[12,'El diario'],law:[0,'Justicia'],case:[12,'Expediente'],stores:[9,'Tiendas'],shop:[9,'Negocio'],houses:[11,'Viviendas'],home:[11,'Vivienda'],chat:[5,'Conversación'],edit:[13,'Editar vecino'],found:[9,'Nuevo negocio'],map:[8,'Mapa de Monteclaro'],people:[null,'Habitantes'],politics:[6,'Gobierno'],works:[7,'Obras'],economy:[9,'Economía'],person:[null,'Habitante'],events:[10,'Actividad'],settings:[14,'Ajustes'],reset:[11,'Reiniciar ciudad']}
 function render() {
   if(!panel)return
   const body=$('content'),scroll=body.scrollTop
@@ -508,7 +513,7 @@ function changeSpeed(n){
   $('live').classList.toggle('paused',paused)
   $('live').lastElementChild.textContent=paused?'En pausa':'En vivo'
 }
-const blocked=new Set('stoke soup save reset confirm vote edit create manage found rob murder simulate danger clue accuse rain gift crisis toggleShop deposit fire disconnect importSave prioritize trade'.split(' '))
+const blocked=new Set('stoke soup save reset confirm vote edit create manage found rob murder simulate danger clue accuse rain gift crisis toggleShop deposit fire disconnect importSave prioritize trade sparkRumor confessionNight provokeRivalry moveHouse dramaLevel'.split(' '))
 function action(value){
   const [act,param]=value.split(':'),id=Number(param)
   if(shared&&blocked.has(act))return
@@ -617,7 +622,7 @@ async function brain(){
     const data=await requestAI(payload(group))
     if(world!==w||!options.cloud)return
     applyCloud(w,data.planes,group.map(p=>p.id),data.model)
-    group.forEach((p,i)=>{if(awake(w,p)&&!(p.agenda?.until>w.time))p.idea=data.lines[i]})
+    group.forEach((p,i)=>{if(awake(w,p)&&!(p.agenda?.until>w.time)&&!(p.drama?.until>w.time))p.idea=data.lines[i]})
     worldRev++
     state='Conectada · '+group.length+' vecinos · Voz activa'
   }catch{state='Sin conexión · Rutinas de respaldo'}
@@ -654,7 +659,7 @@ function frame(t) {
   if(t-lastInfo>900) {
     hud()
     sound.update(camera,w,$('room').open,options.winter)
-    if(panel&&['board','visitor','chronicle','spot','vega','winter','politics','works','person','economy','events','law','case','paper','stores'].includes(panel)&&(worldRev!==renderedRev||panel!==renderedPanel)&&!$('content').matches(':focus-within, :active')&&!$('content').querySelector('details[open]'))render()
+    if(panel&&['drama','board','visitor','chronicle','spot','vega','winter','politics','works','person','economy','events','law','case','paper','stores'].includes(panel)&&(worldRev!==renderedRev||panel!==renderedPanel)&&!$('content').matches(':focus-within, :active')&&!$('content').querySelector('details[open]'))render()
     if($('room').open)refreshRoom(w,icons,false,options.winter)
     lastInfo=t
   }
@@ -740,7 +745,16 @@ function caseView(c){
     }).join(''):'')+button('law','Volver a Justicia','secondary')
 }
 function discussions(p){
-  return w.talks.filter(t=>!p||[t.a,t.b].includes(p.id)).slice(0,6).map(t=>'<p class="balloon"><b>'+clock(t.time)+' · '+esc(w.people[t.a].name)+'</b> '+esc(t.subject)+'</p><p class="balloon"><b>'+esc(w.people[t.b].name)+'</b> '+esc(t.answer)+'</p>').join('')
+  return w.talks.filter(t=>!p||[t.a,t.b].includes(p.id)).slice(0,8).map(t=>{
+    const tone=t.tone||'warm',cls='balloon tone-'+tone
+    const tag=(t.tag||toneIcons[tone])?'<span class="dramaTag">'+esc((toneIcons[tone]?toneIcons[tone]+' ':'')+(t.tag||''))+'</span>':''
+    const pa=w.people[t.a],pb=w.people[t.b]
+    if(!pa||!pb)return ''
+    return '<p class="'+cls+'"><b>'+clock(t.time)+' · '+esc(pa.name)+tag+'</b> '+esc(t.subject)+'</p>'+
+      '<p class="'+cls+'"><b>'+esc(pb.name)+'</b> '+esc(t.answer)+'</p>'+
+      (t.reply?'<p class="'+cls+'"><b>'+esc(pa.name)+'</b> '+esc(t.reply)+'</p>':'')+
+      (t.closing?'<p class="'+cls+'"><b>'+esc(pb.name)+'</b> '+esc(t.closing)+'</p>':'')
+  }).join('')
 }
 function festivalCard(){
   const f=festival(w),wx=weather(w,options.winter)
@@ -776,10 +790,15 @@ function recapPanel(){
     choices(button('paper','Abrir el diario','secondary'),button('board','Tablón vecinal','secondary'))
 }
 function relationsPanel(){
-  const couples=[],strong=[],tensions=[]
+  const couples=[],strong=[],tensions=[],flirts=[]
   for(const p of w.people){
     if(p.partner!=null&&p.partner>p.id&&w.people[p.partner])couples.push([p,w.people[p.partner]])
-    if(!p.dead&&p.rival!=null&&w.people[p.rival]&&!w.people[p.rival].dead)tensions.push([p,w.people[p.rival]])
+    if(!p.dead&&p.rival!=null&&w.people[p.rival]&&!w.people[p.rival].dead)tensions.push([p,w.people[p.rival],'Celos activos'])
+    if(!p.dead)for(const [gid,reason] of Object.entries(p.grudges||{})){
+      const g=w.people[Number(gid)]
+      if(g&&!g.dead)tensions.push([p,g,reason])
+    }
+    if(!p.dead&&p.flirt!=null&&p.flirtUntil>w.time&&p.flirt>p.id&&w.people[p.flirt]&&!w.people[p.flirt].dead)flirts.push([p,w.people[p.flirt]])
     if(!p.dead)for(const [idStr,val] of Object.entries(p.friends||{})){
       const id=Number(idStr)
       if(id>p.id&&val>=45&&w.people[id]&&!w.people[id].dead)strong.push([p,w.people[id],val])
@@ -787,13 +806,15 @@ function relationsPanel(){
   }
   strong.sort((a,b)=>b[2]-a[2])
   const modeBtn=(m,lbl)=>button('relMode:'+m,lbl,relationMode===m?'primary':'secondary')
-  return '<div class="choices">'+modeBtn('all','Todas')+modeBtn('family','Familia')+modeBtn('social','Amistades')+'</div>'+
+  return button('drama','🔥 Tramas y salseo')+
+    '<div class="choices">'+modeBtn('all','Todas')+modeBtn('family','Familia')+modeBtn('social','Amistades')+'</div>'+
     '<canvas class="graphCanvas" width="360" height="300" aria-label="Mapa de relaciones de Monteclaro"></canvas>'+
-    '<div class="legend"><span><b class="dot" style="background:#ffda78"></b>Pareja</span><span><b class="dot" style="background:#7cc9ff"></b>Familia</span><span><b class="dot" style="background:#89e1ae"></b>Amistad</span><span><b class="dot" style="background:#ff8b7b"></b>Rivalidad</span></div>'+
+    '<div class="legend"><span><b class="dot" style="background:#ffda78"></b>Pareja</span><span><b class="dot" style="background:#7cc9ff"></b>Familia</span><span><b class="dot" style="background:#89e1ae"></b>Amistad</span><span><b class="dot" style="background:#ff6b6b"></b>Rencor/Rival</span><span><b class="dot" style="background:#ff85c0"></b>Coqueteo</span></div>'+
     '<p>Pulsa un círculo en el mapa para abrir la ficha del habitante.</p>'+
     '<h3>Parejas y familias · '+couples.length+'</h3>'+(couples.map(([a,b])=>row(face(a),esc(a.name+' y '+b.name),a.marriedAt?'Matrimonio':'Pareja','person:'+a.id,'›')).join('')||'<p>Aún no hay parejas formadas.</p>')+
+    (flirts.length?'<h3>Tonteos activos</h3>'+flirts.map(([a,b])=>row(face(a),esc(a.name+' ♥ '+b.name),'Química reciente','person:'+a.id,'›')).join(''):'')+
     '<h3>Amistades fuertes</h3>'+(strong.slice(0,6).map(([a,b,v])=>row(face(a),esc(a.name+' y '+b.name),'Afinidad del '+v+' %','person:'+a.id,'›')).join('')||'<p>Las amistades se irán fortaleciendo con las charlas.</p>')+
-    (tensions.length?'<h3>Tensiones</h3>'+tensions.map(([a,b])=>row(face(a),esc(a.name+' ↔ '+b.name),'Celos activos','person:'+a.id,'›')).join(''):'')
+    (tensions.length?'<h3>Tensiones y rencores</h3>'+tensions.slice(0,8).map(([a,b,why])=>row(face(a),esc(a.name+' ↔ '+b.name),esc(why),'person:'+a.id,'›')).join(''):'')
 }
 function boardPanel(){
   initVida(w)
@@ -827,7 +848,26 @@ function chroniclePanel(){
     '<h3>Registro diario · '+rows.length+' días</h3>'+
     (rows.slice(0,12).map(r=>row(icon(12),'Día '+r.day+' · '+r.pop+' vecinos','Oro '+pretty(r.gold)+' · Rac. '+pretty(r.food)+' · Mad. '+pretty(r.wood)+' · Mín '+r.minTemp+'°')).join('')||'<p>Sin registros aún.</p>')
 }
+function dramaPanel(){
+  initDrama(w)
+  const plots=activePlots(w)
+  const gossip=(w.drama?.gossip||[]).slice(0,5)
+  const groups=factionsOf(w)
+  const levels=[['calm','Tranquilo'],['normal','Gran Hermano'],['chaos','Explosivo']]
+  return choices(button('watchDrama','▶ Seguir el salseo'),button('relations','Mapa de vínculos','secondary'))+
+    (!shared?choose('dramaIntensity','Intensidad del drama',levels,w.drama.intensity||'normal'):'')+
+    (!shared?'<h3>Modo «El Súper»</h3>'+choices(button('sparkRumor','Soltar secreto','secondary'),button('confessionNight','Noche de confesiones','secondary'),button('provokeRivalry','Encender un pique','secondary')):'')+
+    '<h3>Tramas activas · '+plots.length+'</h3>'+
+    (plots.map(pl=>'<div class="plotCard"><b>'+esc(pl.title)+'</b><p>'+esc(pl.summary)+'</p>'+
+      meter('Tensión',pl.heat,pl.heat+' %',pl.heat>=70?'#ff6b6b':'#ffca62')+
+      '<div class="chips">'+pl.cast.map(id=>w.people[id]?button('person:'+id,esc(w.people[id].name),'chip'):'').join('')+'</div>'+
+      button('locatePlot:'+pl.id,'Ir con la cámara','secondary')+'</div>').join('')||'<p class="note">Ahora hay calma tensa en el pueblo. Pronto saltará una chispa (o usa «El Súper»).</p>')+
+    (gossip.length?'<h3>Chismes circulando</h3>'+gossip.map(g=>row(icon(12),esc(g.text),g.knownBy.length+' vecinos lo saben · '+(g.toldToAffected?'Ya llegó al afectado':'En secreto'),g.about!=null?'person:'+g.about:'events','›')).join(''):'')+
+    (groups.length?'<h3>Bandos del pueblo</h3>'+groups.map(gr=>row(icon(6),esc(gr.name),gr.members.length+' vecinos · Líder: '+esc(w.people[gr.leader]?.name||'—')+(gr.rivalGroup?' · Frente a '+gr.rivalGroup:''),gr.leader!=null?'person:'+gr.leader:'politics','›')).join(''):'')+
+    '<h3>Últimas escenas</h3>'+(discussions()||'<p>Aún no hay escenas recientes.</p>')
+}
 function extension(type){
+  if(type==='drama')return dramaPanel()
   if(type==='recap')return recapPanel()
   if(type==='relations')return relationsPanel()
   if(type==='board')return boardPanel()
@@ -870,12 +910,14 @@ function extension(type){
   if(type==='danger')return '<p>Un vecino adulto de esta partida morirá permanentemente. La guardia abrirá un caso y sus bienes pasarán a sus herederos.</p>'+button('simulate','Confirmar suceso')+button('law','Cancelar','secondary')
   if(type==='case')return caseView(w.cases.find(c=>c.id===detail))
   if(type==='paper')return (w.visitor?button('visitor','★ '+esc(w.visitor.name)+' está en la plaza'):'')+
+    button('drama','🔥 Tramas y salseo')+
     festivalCard()+choices(button('recap','Resumen reciente','secondary'),button('board','Tablón vecinal','secondary'),button('relations','Relaciones','secondary'),button('chronicle','Crónica y gráficas','secondary'))+
     button('vega','La Vega · Crónica y cámara','secondary')+'<div class="gazette"><h3>La Voz de Monteclaro</h3><time>Día '+day(w)+' · '+population(w)+' vecinos · '+w.shops.length+' negocios</time>'+
     w.news.slice(0,8).map(e=>button(e.link||(e.who!=null?'person:'+e.who:'events'),'<time>Día '+(1+Math.floor(e.time/1440))+' · '+clock(e.time)+'</time>'+esc(e.text),'')).join('')+
     '</div>'+button('watch','▶ Modo espectador')+button('events','Toda la actividad','secondary')+'<h3>Voces de la plaza</h3>'+discussions()
   if(type==='manage')return '<p>La villa comienza con 12 habitantes. Crece con los nacimientos y los vecinos que añadas, hasta 60 personas.</p>'+
     choices(button('create','+ Vecino'),button('found','+ Negocio'),button('houses','Viviendas','secondary'),button('works','Construcción','secondary'),button('law','Justicia','secondary'),button('politics','Asamblea','secondary'))+
+    '<h3>El Súper · Convivencia y salseo</h3>'+choices(button('drama','🔥 Tramas y salseo'),button('sparkRumor','Soltar secreto','secondary'),button('confessionNight','Noche de confesiones','secondary'),button('provokeRivalry','Encender un pique','secondary'))+
     '<h3>Sucesos locales</h3>'+button('rain',w.drought>w.time?'Terminar sequía':'Provocar sequía durante un día','secondary')+button('gift','Añadir 100 raciones','secondary')+button('crisis','Reducir el tesoro un 20 %','secondary danger')+
     '<h3>Observación</h3>'+button('watch','▶ Modo espectador')+button('settings','Ajustes de IA y partida','secondary')
 }
@@ -929,6 +971,9 @@ document.addEventListener('submit',e=>{
     if(!s||!cand||s.staff.length>=3||d.hire===s.owner||s.staff.includes(d.hire)||!active(w,cand))return toast('No se puede contratar a este vecino.')
     s.staff.push(d.hire)
     render()
+  }else if(f.id==='moveHouse'){
+    const res=relocateResident(w,selected,d.home)
+    toast(res.msg);render()
   }else if(f.id==='rent'){
     const h=w.homes[detail]
     if(!h||!Number.isInteger(d.rent)||d.rent<0||d.rent>20)return toast('Alquiler inválido (0–20).')
@@ -945,6 +990,7 @@ document.addEventListener('submit',e=>{
 })
 document.addEventListener('change',e=>{
   if(!shared&&e.target.name==='security'){w.security=Number(e.target.value);worldRev++;save();render()}
+  if(!shared&&e.target.name==='dramaIntensity'){initDrama(w);const val=['calm','normal','chaos'].includes(e.target.value)?e.target.value:'normal';w.drama.intensity=val;toast('Intensidad: '+({calm:'Tranquilo',normal:'Gran Hermano',chaos:'Explosivo'})[val]);worldRev++;save();render()}
   if(!shared&&e.target.id==='importFile'){
     const file=e.target.files?.[0]
     if(!file)return
@@ -953,7 +999,7 @@ document.addEventListener('change',e=>{
       const incoming=data?.world
       if(incoming?.version!==5||!Array.isArray(incoming.people)||!incoming.people.length||incoming.people.length>300||
          !Array.isArray(incoming.homes)||!incoming.homes.length||!Array.isArray(incoming.shops)||!Number.isFinite(incoming.time))throw Error('Formato inválido')
-      updateTown(incoming);prepare(incoming);initVida(incoming);initRealismo(incoming);forgetPlans(incoming);disconnect();stopFollow()
+      updateTown(incoming);prepare(incoming);initVida(incoming);initRealismo(incoming);initDrama(incoming);forgetPlans(incoming);disconnect();stopFollow()
       w=incoming
       if(data.options&&typeof data.options==='object'){
         for(const k of ['names','night','cloud','pins','away','bubbles','snow','winter','sound']){
@@ -1040,6 +1086,20 @@ function handle(act,id,param){
   else if(act==='disconnect'){disconnect();render()}
   else if(act==='ask'){ask(id);return true}
   else if(act==='watch'){open(null);watched=true;cut(performance.now())}
+  else if(act==='watchDrama'){open(null);watched='drama';cut(performance.now())}
+  else if(act==='locatePlot'){
+    const pl=(w.drama?.plots||[]).find(x=>x.id===id)
+    const p=pl?.cast.map(cid=>w.people[cid]).find(q=>q&&awake(w,q))
+    if(!p){toast('Los implicados están descansando.');return true}
+    camera.follow=p.id;camera.z=Math.max(1.5,camera.z);open(null);toast(pl.title)
+    return true
+  }
+  else if(act==='sparkRumor'||act==='confessionNight'||act==='provokeRivalry'){
+    const res=act==='sparkRumor'?sparkRumor(w):act==='confessionNight'?hostConfessionNight(w):provokeRivalry(w)
+    toast(res.msg)
+    if(res.ok&&res.focusId!=null){const fp=w.people[res.focusId];if(fp&&!fp.bed){camera.follow=fp.id;camera.z=Math.max(1.45,camera.z)}}
+    render()
+  }
   else if(act==='locateShop'||act==='locateCase'||act==='locateHome'){
     const dest=act==='locateShop'?s:act==='locateCase'?c:w.homes[id]
     if(!dest)return true
@@ -1088,6 +1148,19 @@ function handle(act,id,param){
   save();return true
 }
 function cut(t){
+  if(watched==='drama'){
+    lastCut=t
+    const ids=dramaTargets(w)
+    const list=ids.length?ids.map(id=>w.people[id]).filter(q=>q&&awake(w,q)):w.people.filter(q=>awake(w,q))
+    const p=list[(list.findIndex(q=>q.id===camera.follow)+1)%list.length]
+    if(!p){stopFollow();return}
+    camera.follow=p.id;camera.z=1.52
+    const talk=w.talks.find(tk=>tk.a===p.id||tk.b===p.id)
+    const pl=activePlots(w).find(x=>x.cast.includes(p.id))
+    $('caption').hidden=false
+    $('caption').textContent=p.drama?.until>w.time?p.name+' · '+mind(w,p).thought:pl?'🔥 '+pl.title:talk?p.name+': «'+talk.subject+'»':person(p)+' · '+status(p)
+    hud();return
+  }
   if(watched==='vega'){
     lastCut=t
     const crew=w.people.filter(q=>q.trip&&awake(w,q))
