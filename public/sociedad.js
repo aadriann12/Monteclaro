@@ -1,3 +1,5 @@
+import {archiveHeadline} from './resumen.js'
+import {cooling,remember} from './convivencia.js'
 import {mind,contact} from './mente.js'
 import {dramaticDialogue,clearDrama,boycottsShop} from './drama.js'
 import {nearest,points,barrio,barrios,local} from './calles.js'
@@ -20,8 +22,9 @@ export function record(w,p,text){
   p.book.unshift([w.time,text])
   if(p.book.length>16)p.book.pop()
 }
-export function news(w,icon,text,who=null,link=null){
-  const e={time:w.time,icon,text,who,link}
+export function news(w,icon,text,who=null,link=null,cast){
+  const e={time:w.time,icon,text,who,link,...(cast?{cast}:{})}
+  archiveHeadline(w,e)
   w.events.unshift(e)
   w.events.length=Math.min(100,w.events.length)
   w.news.unshift(e)
@@ -183,7 +186,8 @@ function dailyAccounts(w){
 }
 export function chat(w,p,q){
   if(!awake(w,p)||!awake(w,q))return
-  const dialogue=w.dialogues?.find(d=>d.until>w.time&&((d.a===p.id&&d.b===q.id)||(d.b===p.id&&d.a===q.id)))
+  const directed=p.drama?.target===q.id||q.drama?.target===p.id
+  const dialogue=!directed&&w.dialogues?.find(d=>d.until>w.time&&((d.a===p.id&&d.b===q.id)||(d.b===p.id&&d.a===q.id)))
   if(dialogue){
     w.dialogues=w.dialogues.filter(d=>d!==dialogue)
     w.talks.unshift({...dialogue,time:w.time})
@@ -200,14 +204,18 @@ export function chat(w,p,q){
     const rumor=p.rumor||q.rumor
     if(rumor)p.rumor=q.rumor=rumor
   }
+  const tense=p.grudges?.[q.id]||q.grudges?.[p.id]||p.rival===q.id||q.rival===p.id||
+    directed||(['tension','gossip','scheme'].includes(w.talks[0]?.tone)&&w.talks[0]?.tag!=='Inquietud')
+  if(tense){p.lastCompany=q.lastCompany=w.time;return}
   contact(w,p,q)
+  if(cooling(w,p.id,q.id))return
   if(p.partner==null&&q.partner==null&&p.friends[q.id]>=20&&roll(w)<(p.goal===4?.65:.16)&&
     !p.parents.includes(q.id)&&!q.parents.includes(p.id)&&!p.parents.some(id=>q.parents.includes(id))){
     if(p.courting===q.id||q.courting===p.id||p.friends[q.id]>=35){
       p.partner=q.id;q.partner=p.id
       delete p.courting;delete q.courting
       record(w,p,'Empecé una relación con '+label(q)+'.');record(w,q,'Empecé una relación con '+label(p)+'.')
-      news(w,5,p.name+' y '+q.name+' son pareja.',p.id)
+      news(w,5,p.name+' y '+q.name+' son pareja.',p.id,null,[p.id,q.id])
     }else{
       p.courting=q.id;q.courting=p.id
       record(w,p,'Siento algo especial por '+label(q)+'.');record(w,q,'Siento algo especial por '+label(p)+'.')
@@ -224,14 +232,16 @@ function family(w,birth){
     }
     const q=w.people[p.partner]
     if(!q||q.id<=p.id||!active(w,p)||!active(w,q))continue
+    if(p.grudges?.[q.id]||q.grudges?.[p.id])continue
     if(roll(w)<.02){
+      remember(w,p,q,'breakup')
       delete p.partner;delete q.partner;delete p.marriedAt;delete q.marriedAt
       record(w,p,'Terminó mi relación con '+q.name+'.');record(w,q,'Terminó mi relación con '+p.name+'.')
-      news(w,5,p.name+' y '+q.name+' se separaron.',p.id)
+      news(w,5,p.name+' y '+q.name+' se separaron.',p.id,null,[p.id,q.id])
     }else if(!p.marriedAt&&!q.marriedAt){
       p.marriedAt=q.marriedAt=w.time
       moveIn(w,q,p.address)
-      news(w,5,p.name+' y '+q.name+' se casaron.',q.id)
+      news(w,5,p.name+' y '+q.name+' se casaron.',q.id,null,[p.id,q.id])
     }else if(p.children.length<2&&q.children.length<2&&Math.min(q.age,p.age)<49&&population(w)<60&&w.people.length<300&&
       w.homes[p.address]?.occupants.length<9&&roll(w)<.09){
       const baby=birth(p)
@@ -376,12 +386,13 @@ export function council(w){
   }
 }
 export function encounter(w){
-  const free=w.people.filter(p=>awake(w,p)&&p.action!==2&&w.time-(p.lastCompany??-100)>=12)
+  const free=w.people.filter(p=>awake(w,p)&&!(p.meet>w.time)&&p.action!==2&&w.time-(p.lastCompany??-100)>=12)
   for(const p of free){
-    const q=free.find(q=>q.id>p.id&&Math.hypot(p.x-q.x,p.y-q.y)<72)
+    const q=free.find(q=>q.id>p.id&&p.drama?.target!==q.id&&q.drama?.target!==p.id&&!cooling(w,p.id,q.id)&&
+      !w.dialogues?.some(d=>d.until>w.time&&[d.a,d.b].includes(p.id)&&[d.a,d.b].includes(q.id))&&Math.hypot(p.x-q.x,p.y-q.y)<72)
     if(!q)continue
     const tense=!!(p.grudges?.[q.id]||q.grudges?.[p.id]||p.rival===q.id||q.rival===p.id)
-    if(!tense)p.friends[q.id]=q.friends[p.id]=Math.min(100,(p.friends[q.id]||0)+3)
+    if(!tense)for(const [a,b] of [[p,q],[q,p]])a.friends[b.id]=cap((a.friends[b.id]||0)+3)
     chat(w,p,q)
     return
   }

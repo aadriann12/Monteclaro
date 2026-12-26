@@ -149,7 +149,7 @@ function decide(w,p) {
   else if(p.energy<=18||needWarmth(p)) a=2
   else if(p.job===2&&w.wood<24&&p.energy>=35)a=0
   else if((lunch||dinner)&&p.full<60&&w.food)a=1
-  else if(a!==3&&excursion(w,p))return
+  else if(!p.drama&&!intent?.pending&&a!==3&&excursion(w,p))return
   else if(emotion.need!=null&&p.action!==emotion.need)a=emotion.need
   else if(a===null&&emotion.ambition>=70&&p.action!==0)a=0
   else if(a===null) {
@@ -223,13 +223,19 @@ function bond(w,p) {
   const meeting=w.dialogues?.find(d=>d.until>w.time&&[d.a,d.b].includes(p.id))
   const reach=p.drama?.target!=null?42:28
   const candidates=w.people.filter(q=>q!==p&&awake(w,q)&&!q.route.length&&Math.hypot(p.x-q.x,p.y-q.y)<(q.drama?.target===p.id?42:reach))
-  const other=candidates.find(q=>p.drama?.target===q.id||q.drama?.target===p.id)
+  const other=candidates.find(q=>p.drama?.target===q.id)??candidates.find(q=>q.drama?.target===p.id)
     ??candidates.find(q=>meeting&&[meeting.a,meeting.b].includes(q.id))??candidates[0]
   if(!other) return
   const meal=p.action===1&&other.action===1&&w.food>0&&!other.served
   if(meal) {eat(w,other);other.served=true}
-  chat(w,p,other)
-  const res=resolveDramaEncounter(w,p,other,meal)
+  // Quien inició el encuentro habla primero, aunque llegue antes al destino.
+  const scene=p.drama?.target!==other.id&&other.drama?.target!==p.id&&meeting&&[meeting.a,meeting.b].includes(other.id)?meeting:null
+  const reverse=scene?scene.a===other.id:other.drama?.target===p.id&&p.drama?.target!==other.id
+  const [speaker,listener]=reverse?[other,p]:[p,other]
+  chat(w,speaker,listener)
+  const outcome=resolveDramaEncounter(w,speaker,listener,meal,scene?.tone)
+  const res=reverse?{tone:outcome.tone,deltaP:outcome.deltaQ,deltaQ:outcome.deltaP,
+    moodP:outcome.moodQ,moodQ:outcome.moodP}:outcome
   p.friends[other.id]=limit((p.friends[other.id]||0)+res.deltaP)
   other.friends[p.id]=limit((other.friends[p.id]||0)+res.deltaQ)
   const sundayBonus=festival(w).id==='sunday'&&festival(w).active?4:0

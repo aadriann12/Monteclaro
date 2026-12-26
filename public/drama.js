@@ -1,3 +1,4 @@
+import {memoryOf,remember,acceptsPeace,nextConflict,socialMemory,cooling,pairKey} from './convivencia.js'
 import {barrios,barrio,points,local} from './calles.js'
 import {active,awake,adult,resident,moveIn,news,record} from './sociedad.js'
 import {profileOf,addGrudge} from './realismo.js'
@@ -27,6 +28,8 @@ export function initDrama(w){
   }
   w.drama.recent??=[]
   w.drama.plots??=[]
+  w.drama.bonds??=[]
+  w.drama.stories??=[]
   w.drama.gossip??=[]
   w.drama.nextId??=1
   w.drama.intensity??='normal'
@@ -80,16 +83,23 @@ export function pickFresh(w,p,q,bucket,variants){
   return typeof chosen.v==='function'?chosen.v():chosen.v
 }
 
+function logStory(w,plot,ending=false,context=''){
+  const story={time:w.time,plot:plot.id,kind:plot.kind,title:plot.title,text:plot.summary,
+    cast:[...plot.cast],heat:plot.heat,ending,context}
+  w.drama.stories.unshift(story)
+  w.drama.stories.length=Math.min(80,w.drama.stories.length)
+}
 export function upsertPlot(w,{kind,title,summary,cast,heat=35}){
   initDrama(w)
   const ids=[...new Set(cast.filter(id=>id!=null&&w.people[id]))]
-  const existing=w.drama.plots.find(pl=>!pl.resolved&&pl.kind===kind&&pl.cast.some(id=>ids.includes(id)))
+  const existing=w.drama.plots.find(pl=>!pl.resolved&&pl.kind===kind&&(kind==='politics'?pl.cast.at(-1)===ids.at(-1):ids.length>=2?pairKey(...pl.cast)===pairKey(...ids):pl.cast[0]===ids[0]))
   if(existing){
     existing.heat=Math.max(15,Math.min(100,Math.round(heat)))
     if(title)existing.title=title
     if(summary)existing.summary=summary
-    existing.cast=[...new Set([...existing.cast,...ids])].slice(0,5)
+    existing.cast=ids.slice(0,5)
     existing.updated=w.time
+    logStory(w,existing)
     return existing
   }
   const plot={
@@ -97,19 +107,21 @@ export function upsertPlot(w,{kind,title,summary,cast,heat=35}){
     heat:Math.max(15,Math.min(100,Math.round(heat))),
     started:w.time,updated:w.time
   }
+  logStory(w,plot)
   w.drama.plots.unshift(plot)
   w.drama.plots.sort((a,b)=>Number(!!a.resolved)-Number(!!b.resolved)||b.heat-a.heat||b.updated-a.updated)
   if(w.drama.plots.length>6)w.drama.plots.length=6
   return plot
 }
 
-export function resolvePlot(w,kind,castIds,resolutionText){
+export function resolvePlot(w,kind,castIds,resolutionText,context=''){
   initDrama(w)
-  const pl=w.drama.plots.find(x=>!x.resolved&&x.kind===kind&&x.cast.some(id=>castIds.includes(id)))
+  const pl=w.drama.plots.find(x=>!x.resolved&&x.kind===kind&&pairKey(...x.cast)===pairKey(...castIds))
   if(!pl)return null
   pl.resolved=w.time
   pl.heat=0
   pl.summary=resolutionText
+  logStory(w,pl,true,context)
   pl.updated=w.time
   return pl
 }
@@ -136,7 +148,12 @@ export function assignMission(w,p,mission,force=false){
   if(!awake(w,p))return false
   const target=w.people[mission.target]
   if(!target||target.id===p.id||!awake(w,target))return false
+  if(mission.kind==='gossip'){
+    const g=w.drama.gossip.find(x=>x.id===mission.gossipId)
+    if(!g||!g.knownBy.includes(p.id)||g.knownBy.includes(target.id)||g.toldToAffected)return false
+  }
   if(!force){
+    if(['confront','flirt'].includes(mission.kind)&&!mission.betrayal&&cooling(w,p.id,target.id))return false
     if(p.drama?.until>w.time)return false
     const activeCount=w.people.filter(q=>awake(w,q)&&q.drama?.until>w.time).length
     if(activeCount>=dramaCap(w))return false
@@ -198,6 +215,7 @@ export function thoughtFor(w,p){
     'Es buen momento para sumar a '+tName+' a mi bando.',
     'No todos tragan con el alcalde. Seguro que '+tName+' opina igual.'
   ])}
+  if(d.kind==='reconcile'&&d.mediator!=null)return {label:'Mediación',thought:nameOf(w,d.mediator)+' nos conoce a los dos. Voy a intentar hablar con '+tName+'.'}
   if(d.kind==='reconcile')return {label:'Tregua',thought:pick([
     'Quizá me pasé con '+tName+'. Voy a intentar hacer las paces.',
     'No quiero cargar más con el enfado con '+tName+'.',
@@ -327,14 +345,19 @@ export function variedThought(w,p,label,ctx={}){
 }
 
 function activeGossipBetween(w,p,q){
+  if(!q)return null
   const list=w.drama?.gossip||[]
-  if(p.drama?.kind==='gossip'&&p.drama.gossipId){
-    const hit=list.find(g=>g.id===p.drama.gossipId)
-    if(hit)return hit
-  }
-  return list.find(g=>g.knownBy.includes(p.id)&&!g.knownBy.includes(q.id)&&g.about!==p.id)
-    ||list.find(g=>g.knownBy.includes(p.id)&&g.about!==p.id&&g.about!==q.id)
-    ||null
+  if(p.drama?.kind!=='gossip')return null
+  return list.find(g=>!g.toldToAffected&&g.id===p.drama?.gossipId&&p.drama.target===q.id&&g.knownBy.includes(p.id)&&!g.knownBy.includes(q.id))
+}
+
+function topic(reason){
+  if(/alquiler|deuda|moneda|robó/i.test(reason))return 'el dinero'
+  if(/coquete|tonte|celos|pareja|infidel/i.test(reason))return 'los celos'
+  if(/leña|helada|frío/i.test(reason))return 'el frío en casa'
+  if(/secreto|rumor|chisme/i.test(reason))return 'los rumores'
+  if(/polític|alcald|voto/i.test(reason))return 'la política'
+  return 'lo que pasó'
 }
 
 export function dramaticDialogue(w,p,q,minds={}){
@@ -347,10 +370,9 @@ export function dramaticDialogue(w,p,q,minds={}){
   const h=w.homes[p.address]
   const sameHome=h&&p.address===q.address
   const gossip=activeGossipBetween(w,p,q)
-  const knownSecret=p.known?.find(k=>k.about!==p.id&&k.about!==q.id)
 
   // 1) Miedo por un caso abierto (cada subject DEBE incluir "caso")
-  if(a.fear>30){
+  if(a.fear>30&&p.drama?.target!==q.id&&q.drama?.target!==p.id){
     return pickFresh(w,p,q,'fear',[
       {subject:'¿Has oído algo nuevo del caso? No me fío de nadie hoy.',answer:'Ni yo. Todos ponen buena cara, pero alguien sabe más.',reply:'Si ves algo raro, dímelo antes que a la guardia.',tone:'tension',tag:'Inquietud'},
       {subject:'Desde lo del caso no pego ojo mirando la ventana.',answer:'Te entiendo, yo cierro la puerta con doble vuelta.',reply:'Qué tensión se respira en toda la plaza.',tone:'tension',tag:'Inquietud'},
@@ -362,22 +384,25 @@ export function dramaticDialogue(w,p,q,minds={}){
 
   // 2) Careo directo en vivo
   if((p.drama?.kind==='confront'&&p.drama.target===q.id)||(q.drama?.kind==='confront'&&q.drama.target===p.id)){
-    const reason=p.drama?.reason||q.drama?.reason||p.grudges?.[q.id]||q.grudges?.[p.id]||'lo que hiciste'
+    const reason=(p.drama?.target===q.id&&p.drama.reason)||(q.drama?.target===p.id&&q.drama.reason)||p.grudges?.[q.id]||q.grudges?.[p.id]||'lo que hiciste'
     return pickFresh(w,p,q,'confront',[
-      {subject:'Ven aquí, '+q.name+'. Ya basta de excusas por '+reason.toLowerCase(),answer:'¿Ahora me vienes con dramas delante de todo el pueblo?',reply:'¡Si no te gusta oírlo, no lo hubieras hecho!',closing:'Esto no ha terminado, '+p.name+'.',tone:'tension',tag:'Careo'},
+      {subject:'Ven aquí, '+q.name+'. Ya basta de excusas por '+topic(reason),answer:'¿Ahora me vienes con dramas delante de todo el pueblo?',reply:'¡Si no te gusta oírlo, no lo hubieras hecho!',closing:'Esto no ha terminado, '+p.name+'.',tone:'tension',tag:'Careo'},
       {subject:'Te estaba buscando. ¿Pensabas que no me iba a enterar?',answer:'No tienes ni idea de lo que hablas, baja la voz.',reply:'Que se entere la plaza entera si hace falta.',closing:'Muy bien, pues a partir de ahora no me hables.',tone:'tension',tag:'Careo'},
       {subject:'Mírame a la cara y repíteme que fue sin mala intención.',answer:'No te debo explicaciones de mi vida, '+p.name+'.',reply:'Pues sí que las debes después de dejarme así.',closing:'Saca tus propias conclusiones, me da igual.',tone:'tension',tag:'Careo'},
       {subject:'Me parece increíble tu cara dura después de todo.',answer:'¿Y tú eres un santo? Anda ya, deja de señalar.',reply:'Yo al menos voy de frente, no por la espalda.',closing:'No pienso perder un minuto más contigo.',tone:'tension',tag:'Careo'},
-      {subject:'¿Sabes lo que duele que hablen de '+reason.toLowerCase()+'?',answer:'No exageres las cosas para hacerte la víctima.',reply:'¡No exagero nada, te has lucido!',closing:'Habla cuando se te pase el sofoco.',tone:'tension',tag:'Careo'},
+      {subject:'¿Sabes lo que duele que hablen de '+topic(reason)+'?',answer:'No exageres las cosas para hacerte la víctima.',reply:'¡No exagero nada, te has lucido!',closing:'Habla cuando se te pase el sofoco.',tone:'tension',tag:'Careo'},
       {subject:'Tenemos una cuenta pendiente y se salda hoy mismo.',answer:'Si vienes a buscar pelea, la vas a encontrar.',reply:'No te tengo ningún miedo, '+q.name+'.',closing:'Ya veremos quién ríe el último en este barrio.',tone:'tension',tag:'Careo'}
     ])
   }
 
   // 3) Entrega de chisme o secreto en cuchicheo
-  if(p.drama?.kind==='gossip'&&p.drama.target===q.id||gossip&&droll(w)<.65){
-    const aboutName=gossip?nameOf(w,gossip.about):knownSecret?nameOf(w,knownSecret.about):nameOf(w,p.drama?.about??q.id)
-    const rumorText=gossip?.text||(knownSecret?'dicen que «'+knownSecret.text+'»':'anda tramando algo a espaldas de todos')
-    if(gossip&&gossip.about===q.id){
+  if(gossip){
+    if(gossip.kind==='rumor'&&q.honesty>=65&&(q.friends[p.id]||0)<35){
+      return {subject:'Oye, ¿has oído esto? '+gossip.text+'.',answer:'¿Lo viste tú? No voy a repetirlo sin pruebas.',reply:'A mí también me lo contaron.',tone:'tension',tag:'Dudas'}
+    }
+    const aboutName=nameOf(w,gossip.about)
+    const rumorText=gossip.text
+    if(gossip.about===q.id){
       return pickFresh(w,p,q,'gossip_self',[
         {subject:'Oye, '+q.name+'… te aviso porque no soporto las falsedades: '+rumorText+'.',answer:'¿Qué? ¿Quién ha tenido el valor de soltar eso?',reply:'Mejor no te digo quién empezó, pero todos murmuran.',tone:'gossip',tag:'Chivatazo'},
         {subject:'Prefiero que lo oigas de mí antes que en la plaza: '+rumorText+'.',answer:'¡Qué gente más mala hay aquí! Me va a oír.',reply:'Te digo yo que esto va a traer cola.',tone:'gossip',tag:'Chivatazo'}
@@ -394,7 +419,7 @@ export function dramaticDialogue(w,p,q,minds={}){
   }
 
   // 4) Coqueteo (más picante si hay pareja de por medio)
-  if(p.drama?.kind==='flirt'&&p.drama.target===q.id||p.flirt===q.id&&p.flirtUntil>w.time||q.flirt===p.id&&q.flirtUntil>w.time){
+  if(p.drama?.kind==='flirt'&&p.drama.target===q.id||!p.drama&&!p.grudges?.[q.id]&&!q.grudges?.[p.id]&&(p.flirt===q.id&&p.flirtUntil>w.time||q.flirt===p.id&&q.flirtUntil>w.time)){
     const forbidden=!!(pPartner||qPartner)
     if(forbidden){
       return pickFresh(w,p,q,'flirt_secret',[
@@ -426,6 +451,8 @@ export function dramaticDialogue(w,p,q,minds={}){
 
   // 6) Tregua / reconciliación
   if(p.drama?.kind==='reconcile'&&p.drama.target===q.id){
+    if(!acceptsPeace(w,p,q))return {subject:'¿Me dejas explicarte por qué salté así?',answer:'Hoy no. Todavía me duele lo que dijiste.',reply:'Entiendo. Te voy a dejar espacio.',tone:'tension',tag:'Disculpa rechazada'}
+    if(p.drama.mediator!=null)return {subject:nameOf(w,p.drama.mediator)+' nos vio discutir. Me pasé contigo.',answer:'Yo tampoco quiero que nuestros amigos tengan que elegir.',reply:'Vamos a dejarlo aquí. Lo siento.',tone:'reconcile',tag:'Mediación'}
     return pickFresh(w,p,q,'reconcile',[
       {subject:'Mira, '+q.name+', quizá fui injusto contigo. ¿Hacemos tregua?',answer:'No sé yo… me dolió bastante lo del otro día.',reply:'Lo reconozco. No quiero seguir en guerra en el barrio.',tone:'reconcile',tag:'Tregua'},
       {subject:'¿De verdad vamos a pasarnos la vida cruzándonos la cara?',answer:'Yo no empecé esto, pero tampoco me gusta la tensión.',reply:'Entonces dejémoslo atrás y empecemos de cero.',tone:'reconcile',tag:'Tregua'},
@@ -481,7 +508,8 @@ export function dramaticDialogue(w,p,q,minds={}){
 
   // 10) Corrillo / hablar de un tercero o trama activa
   const hotPlot=w.drama.plots.find(pl=>!pl.resolved&&!pl.cast.includes(p.id)&&!pl.cast.includes(q.id))
-  if(hotPlot&&droll(w)<.42){
+  if(hotPlot&&hotPlot.kind!=='triangle'&&w.time-hotPlot.updated<240&&p.lastCorrillo!==hotPlot.id&&droll(w)<.14){
+    p.lastCorrillo=hotPlot.id
     return pickFresh(w,p,q,'backbite',[
       {subject:'¿Has seguido el lío de «'+hotPlot.title+'»?',answer:'¡Qué fuerte! No se habla de otra cosa en el mercado.',reply:'A este paso la plaza va a arder esta semana.',tone:'gossip',tag:'Corrillo'},
       {subject:'Me apuesto algo a que lo de '+hotPlot.title+' acaba en bronca gorda.',answer:'Yo no digo nada, pero me siento en primera fila.',reply:'Y que luego digan que en Monteclaro no pasa nada.',tone:'gossip',tag:'Corrillo'},
@@ -568,28 +596,34 @@ export function dramaticDialogue(w,p,q,minds={}){
 
 function maybeBreakup(w,p,q,reason){
   if(p.partner!==q.id)return
+  remember(w,p,q,'breakup',reason)
   delete p.partner;delete q.partner;delete p.marriedAt;delete q.marriedAt
   addGrudge(p,q.id,reason,24)
   addGrudge(q,p.id,'Nos separamos tras una fuerte discusión.',18)
   record(w,p,'Rompí con '+q.name+': '+reason)
   record(w,q,'Rompí con '+p.name+': '+reason)
+  let moved=false
   if(p.address===q.address){
     const other=w.homes.find(h=>h.id!==p.address&&h.occupants.length<7)
-    if(other){moveIn(w,q,other.id);record(w,q,'Me mudé tras la ruptura con '+p.name+'.')}
+    if(other){moveIn(w,q,other.id);moved=true;record(w,q,'Me mudé tras la ruptura con '+p.name+'.')}
   }
-  upsertPlot(w,{kind:'breakup',title:'Ruptura de '+p.name+' y '+q.name,summary:p.name+' rompió con '+q.name+' ('+reason+').',cast:[p.id,q.id],heat:78})
+  upsertPlot(w,{kind:'breakup',title:'Ruptura de '+p.name+' y '+q.name,summary:(moved?q.name+' se mudó tras la ruptura.':topic(reason)==='lo que pasó'?'La discusión acabó con la relación.':'La discusión por '+topic(reason)+' acabó con la relación.'),cast:[p.id,q.id],heat:78})
   news(w,5,p.name+' y '+q.name+' rompieron tras una bronca en '+barrios[barrio(p.x,p.y)][0]+'.',p.id,'drama')
 }
 
-export function resolveDramaEncounter(w,p,q,meal=false){
+export function resolveDramaEncounter(w,p,q,meal=false,tone){
   initDrama(w)
   const hasConflict=!!(p.grudges?.[q.id]||q.grudges?.[p.id]||p.rival===q.id||q.rival===p.id)
-  const isConfront=(p.drama?.kind==='confront'&&p.drama.target===q.id)||(q.drama?.kind==='confront'&&q.drama.target===p.id)
+  // Solo al encontrarse se aplica la sugerencia de Gemini. El motor local
+  // exige un conflicto real y conserva las decisiones de los implicados.
+  const proposal=hasConflict&&!cooling(w,p.id,q.id)&&p.drama?.target!==q.id&&q.drama?.target!==p.id?tone:null
+  const isConfront=proposal==='tension'||(p.drama?.kind==='confront'&&p.drama.target===q.id)||(q.drama?.kind==='confront'&&q.drama.target===p.id)
   const isGossip=p.drama?.kind==='gossip'&&p.drama.target===q.id
   const isFlirt=p.drama?.kind==='flirt'&&p.drama.target===q.id
   const isCampaign=p.drama?.kind==='campaign'&&p.drama.target===q.id
-  const isReconcile=p.drama?.kind==='reconcile'&&p.drama.target===q.id
+  const isReconcile=proposal==='reconcile'||p.drama?.kind==='reconcile'&&p.drama.target===q.id
 
+  if(tone==='tension'&&!isConfront)return {deltaP:-2,deltaQ:-2,moodP:-2,moodQ:-2,tone}
   // Salvaguarda: una comida compartida neutra sigue dando exactamente +10/+10.
   if(meal&&!hasConflict&&!isConfront&&!isGossip&&!isFlirt&&!isCampaign&&!isReconcile){
     return {deltaP:10,deltaQ:10,moodP:9,moodQ:7,tone:'warm'}
@@ -597,26 +631,36 @@ export function resolveDramaEncounter(w,p,q,meal=false){
 
   // 1) Careo / bronca pública
   if(isConfront){
-    const reason=p.drama?.reason||q.drama?.reason||p.grudges?.[q.id]||'una discusión fuerte'
-    const plot=upsertPlot(w,{
-      kind:p.partner===q.id?'triangle':'clash',
+    const reason=(p.drama?.target===q.id&&p.drama.reason)||(q.drama?.target===p.id&&q.drama.reason)||p.grudges?.[q.id]||'una discusión fuerte'
+    const betrayal=p.drama?.target===q.id&&p.drama.betrayal||q.drama?.target===p.id&&q.drama.betrayal
+    const trust=((p.friends[q.id]||0)+(q.friends[p.id]||0))/2
+    const witnesses=w.people.filter(x=>awake(w,x)&&x.id!==p.id&&x.id!==q.id&&Math.hypot(x.x-p.x,x.y-p.y)<160)
+    const memory=remember(w,p,q,'fight',reason,witnesses)
+    const ally=w.people[memory.ally],mediator=w.people[memory.mediator]
+    const consequence=ally?ally.name+' se puso de parte de '+nameOf(w,memory.backs)+'.':
+      mediator?mediator.name+' quiere que hagan las paces.':'Los dos se guardan rencor.'
+    upsertPlot(w,{
+      kind:betrayal&&p.partner===q.id?'triangle':'clash',
       title:'Bronca entre '+p.name+' y '+q.name,
-      summary:p.name+' encaró a '+q.name+' por '+reason+'.',
-      cast:[p.id,q.id],heat:65
+      summary:(topic(reason)==='lo que pasó'?'':'Discutieron por '+topic(reason)+'. ')+consequence,
+      cast:[p.id,q.id,memory.ally??memory.mediator],heat:Math.min(92,57+memory.fights*8)
     })
+    if(ally)record(w,ally,'Defendí a '+nameOf(w,memory.backs)+' en una discusión.')
+    if(mediator)record(w,mediator,'Quiero que '+p.name+' y '+q.name+' hagan las paces.')
     addGrudge(p,q.id,reason,14)
     addGrudge(q,p.id,'Me montó un careo en público.',12)
-    // Testigos cercanos se enteran y se convierte en chisme
-    const witnesses=w.people.filter(x=>awake(w,x)&&x.id!==p.id&&x.id!==q.id&&Math.hypot(x.x-p.x,x.y-p.y)<160)
+    // Solo los presentes conocen el incidente de primera mano.
     if(witnesses.length){
-      const g=addGossip(w,{kind:'fight',about:p.id,other:q.id,text:p.name+' y '+q.name+' se gritaron en la plaza por '+reason,knower:witnesses[0].id})
-      for(const wt of witnesses.slice(1,4))if(!g.knownBy.includes(wt.id))g.knownBy.push(wt.id)
-      assignMission(w,witnesses[0],{kind:'gossip',target:(w.people.find(x=>awake(w,x)&&x.id!==witnesses[0].id&&x.id!==p.id&&x.id!==q.id)?.id??q.id),about:p.id,gossipId:g.id})
+      const g=addGossip(w,{kind:'fight',about:p.id,other:q.id,text:p.name+' y '+q.name+' se gritaron por '+topic(reason),knower:witnesses[0].id})
+      g.knownBy=[...new Set([...g.knownBy,p.id,q.id,...witnesses.map(t=>t.id)])]
+      if(!mediator&&!ally)assignMission(w,witnesses[0],{kind:'gossip',target:(w.people.find(x=>awake(w,x)&&!g.knownBy.includes(x.id))?.id??q.id),about:p.id,gossipId:g.id})
     }
     news(w,12,p.name+' encaró a '+q.name+' en '+barrios[barrio(p.x,p.y)][0]+'.',p.id,'drama')
-    record(w,p,'Encaré a '+q.name+' por '+reason+'.')
+    record(w,p,'Encaré a '+q.name+' por '+topic(reason)+'.')
     record(w,q,p.name+' me montó una escena en público.')
-    if(p.partner===q.id&&plot.heat>=65&&(p.rival!=null||q.rival!=null||p.drama?.betrayal||q.drama?.betrayal)){
+    // Una sospecha de celos por sí sola no deshace la pareja. Un vínculo
+    // estrecho puede sobrevivir a un primer coqueteo presenciado.
+    if(p.partner===q.id&&betrayal&&(memory.fights>1||trust<35+p.temper*.35)){
       maybeBreakup(w,p,q,reason)
     }
     if(p.drama?.kind==='confront'&&p.drama.target===q.id)delete p.drama
@@ -626,37 +670,41 @@ export function resolveDramaEncounter(w,p,q,meal=false){
 
   // 2) Entrega de chisme
   if(isGossip){
-    const g=w.drama.gossip.find(x=>x.id===p.drama?.gossipId)||w.drama.gossip.find(x=>x.knownBy.includes(p.id)&&!x.knownBy.includes(q.id))
+    const g=activeGossipBetween(w,p,q)
     delete p.drama
-    if(g){
-      if(!g.knownBy.includes(q.id))g.knownBy.push(q.id)
-      const about=w.people[g.about]
-      const isAffected=g.about===q.id||(about&&about.partner===q.id)
-      if(isAffected){
-        g.toldToAffected=true
-        const isPartnerBetrayal=g.kind==='affair'&&about&&about.partner===q.id
-        if(isPartnerBetrayal&&g.other!=null&&w.people[g.other]){
-          q.rival=g.other
-          q.jealousUntil=w.time+720
-        }
-        const culprit=isPartnerBetrayal?about:(g.other!=null&&w.people[g.other]?w.people[g.other]:about)
-        if(culprit&&culprit.id!==q.id){
-          addGrudge(q,culprit.id,g.text,18)
-          assignMission(w,q,{kind:'confront',target:culprit.id,reason:g.text,betrayal:g.kind==='affair'})
-        }
-        upsertPlot(w,{kind:g.kind==='affair'?'triangle':'clash',title:'Estalla el rumor sobre '+(about?.name||'la plaza'),summary:p.name+' le contó a '+q.name+': '+g.text+'.',cast:[p.id,q.id,g.about,g.other].filter(x=>x!=null),heat:72})
-        news(w,12,p.name+' le soltó a '+q.name+': «'+g.text+'».',p.id,'drama')
-        return {deltaP:4,deltaQ:2,moodP:2,moodQ:-12,tone:'gossip'}
-      }
-      if(about&&(q.friends[about.id]||0)>=55){
-        q.friends[p.id]=Math.max(0,(q.friends[p.id]||0)-10)
-        record(w,q,p.name+' habló mal a espaldas de '+about.name+'.')
-        if(awake(w,about))assignMission(w,q,{kind:'gossip',target:about.id,about:about.id,gossipId:g.id})
-        return {deltaP:2,deltaQ:-10,moodP:0,moodQ:-4,tone:'gossip'}
-      }
-      if(about)q.friends[about.id]=Math.max(0,(q.friends[about.id]||0)-8)
-      record(w,q,'Me contaron un rumor: '+g.text+'.')
+    if(!g)return {deltaP:0,deltaQ:0,moodP:0,moodQ:0,tone:'neutral'}
+    g.knownBy.push(q.id)
+    if(g.kind==='rumor'&&q.honesty>=65&&(q.friends[p.id]||0)<35){
+      record(w,q,'No me fié del rumor de '+p.name+'.')
+      record(w,p,q.name+' me pidió pruebas del rumor.')
+      upsertPlot(w,{kind:'doubt',title:q.name+' pide pruebas a '+p.name,summary:'El rumor sobre '+nameOf(w,g.about)+' no convenció a '+q.name+'.',cast:[q.id,p.id,g.about],heat:47})
+      return {deltaP:0,deltaQ:-8,moodP:-3,moodQ:0,tone:'tension'}
     }
+    const about=w.people[g.about]
+    const isAffected=g.about===q.id||(about&&about.partner===q.id)
+    if(isAffected){
+      g.toldToAffected=true
+      const isPartnerBetrayal=g.kind==='affair'&&about&&about.partner===q.id
+      if(isPartnerBetrayal&&g.other!=null&&w.people[g.other]){
+        q.rival=g.other
+        q.jealousUntil=w.time+720
+      }
+      const culprit=isPartnerBetrayal?about:(g.other!=null&&w.people[g.other]?w.people[g.other]:about)
+      if(culprit&&culprit.id!==q.id){
+        addGrudge(q,culprit.id,g.text,18)
+        assignMission(w,q,{kind:'confront',target:culprit.id,reason:g.text,betrayal:g.kind==='affair'})
+      }
+      upsertPlot(w,{kind:g.kind==='affair'?'triangle':'clash',title:'Estalla el rumor sobre '+(about?.name||'la plaza'),summary:p.name+' le contó a '+q.name+': '+g.text+'.',cast:[p.id,q.id,g.about,g.other].filter(x=>x!=null),heat:72})
+      news(w,12,p.name+' le soltó a '+q.name+': «'+g.text+'».',p.id,'drama')
+      return {deltaP:4,deltaQ:2,moodP:2,moodQ:-12,tone:'gossip'}
+    }
+    if(about&&(q.friends[about.id]||0)>=55){
+      record(w,q,p.name+' habló mal a espaldas de '+about.name+'.')
+      if(awake(w,about))assignMission(w,q,{kind:'gossip',target:about.id,about:about.id,gossipId:g.id})
+      return {deltaP:2,deltaQ:-10,moodP:0,moodQ:-4,tone:'gossip'}
+    }
+    if(about)q.friends[about.id]=Math.max(0,(q.friends[about.id]||0)-8)
+    record(w,q,'Me contaron un rumor: '+g.text+'.')
     return {deltaP:6,deltaQ:6,moodP:4,moodQ:3,tone:'gossip'}
   }
 
@@ -674,7 +722,7 @@ export function resolveDramaEncounter(w,p,q,meal=false){
         const other=cheater===p?q:p
         directPartner.rival=other.id
         directPartner.jealousUntil=w.time+720
-        addGrudge(directPartner,cheater.id,'Me pilló coqueteando con '+other.name+'.',22)
+        addGrudge(directPartner,cheater.id,'Le vi coquetear con '+other.name+'.',22)
         upsertPlot(w,{kind:'triangle',title:'Triángulo entre '+directPartner.name+', '+cheater.name+' y '+other.name,summary:directPartner.name+' pilló a '+cheater.name+' coqueteando con '+other.name+'.',cast:[directPartner.id,cheater.id,other.id],heat:75})
         assignMission(w,directPartner,{kind:'confront',target:cheater.id,reason:'coquetear con '+other.name,betrayal:true})
         news(w,5,'¡Escándalo! '+directPartner.name+' pilló a '+cheater.name+' con '+other.name+'.',directPartner.id,'drama')
@@ -698,8 +746,13 @@ export function resolveDramaEncounter(w,p,q,meal=false){
     const mayor=w.people[w.mayor]
     if(mayor&&mayor.id!==p.id){
       mayor.trust=cap(mayor.trust-4)
-      if(q.id!==mayor.id&&droll(w)<.55)q.party=p.party
-      upsertPlot(w,{kind:'politics',title:'Pulso a la alcaldía de '+mayor.name,summary:p.name+' busca apoyos en la plaza contra '+mayor.name+'.',cast:[p.id,q.id,mayor.id],heat:Math.min(90,38+(100-mayor.trust)*.45)})
+      const influence=(q.friends[p.id]||0)-(q.friends[mayor.id]||0)+(q.favors?.[p.id]?20:0)
+      const converted=q.id!==mayor.id&&q.party!==p.party&&!q.grudges?.[p.id]&&
+        droll(w)<Math.max(.05,Math.min(.9,.4+influence/120))
+      if(converted)q.party=p.party
+      const outcome=converted?q.name+' cambió de bando tras hablar con '+p.name+'.':
+        q.party===p.party?p.name+' y '+q.name+' unen fuerzas.':q.name+' rechazó la propuesta de '+p.name+'.'
+      upsertPlot(w,{kind:'politics',title:'Pulso a la alcaldía de '+mayor.name,summary:outcome,cast:[p.id,q.id,mayor.id],heat:Math.min(90,38+(100-mayor.trust)*.45)})
       if(mayor.trust<40)news(w,6,p.name+' agita la plaza contra la gestión de '+mayor.name+'.',p.id,'drama')
     }
     return {deltaP:7,deltaQ:5,moodP:4,moodQ:0,tone:'scheme'}
@@ -708,15 +761,28 @@ export function resolveDramaEncounter(w,p,q,meal=false){
   // 5) Reconciliación / tregua
   if(isReconcile){
     delete p.drama
-    if(q.temper<65||(q.friends[p.id]||0)>=15){
+    if(acceptsPeace(w,p,q)){
+      const prior=memoryOf(w,p.id,q.id)
+      const context=w.people[prior?.mediator]?nameOf(w,prior.mediator)+' les animó a hablar.':
+        topic(prior?.reason)==='lo que pasó'?'':'Habían discutido por '+topic(prior.reason)+'.'
+      remember(w,p,q,'peace')
+      if(q.drama?.target===p.id)delete q.drama
+      for(const g of w.drama.gossip)if(g.kind==='fight'&&pairKey(g.about,g.other)===pairKey(p.id,q.id))g.toldToAffected=true
       if(p.grudges)delete p.grudges[q.id]
       if(q.grudges)delete q.grudges[p.id]
       if(p.rival===q.id)delete p.rival
       if(q.rival===p.id)delete q.rival
-      resolvePlot(w,'clash',[p.id,q.id],p.name+' y '+q.name+' hicieron las paces.')
+      const peace=p.name+' y '+q.name+' hicieron las paces.'
+      const solved=['house','triangle','clash'].map(kind=>resolvePlot(w,kind,[p.id,q.id],peace,context))
+      if(!solved.some(Boolean)){
+        logStory(w,{id:w.drama.nextId++,kind:'clash',title:peace,summary:peace,cast:[p.id,q.id],heat:0},true,context)
+      }
+      record(w,p,'Hice las paces con '+q.name+'.')
+      record(w,q,'Acepté las disculpas de '+p.name+'.')
       news(w,5,p.name+' y '+q.name+' firmaron la paz en '+barrios[barrio(p.x,p.y)][0]+'.',p.id,'drama')
       return {deltaP:14,deltaQ:12,moodP:10,moodQ:10,tone:'reconcile'}
     }
+    remember(w,p,q,'rejected')
     upsertPlot(w,{kind:'clash',title:'Tregua fallida entre '+p.name+' y '+q.name,summary:q.name+' rechazó las disculpas de '+p.name+'.',cast:[p.id,q.id],heat:68})
     return {deltaP:-4,deltaQ:-6,moodP:-6,moodQ:-8,tone:'tension'}
   }
@@ -725,7 +791,7 @@ export function resolveDramaEncounter(w,p,q,meal=false){
   if(hasConflict){
     return {deltaP:-6,deltaQ:-4,moodP:-5,moodQ:-5,tone:'tension'}
   }
-  if(p.party!==q.party&&(p.temper+q.temper)>=115&&droll(w)<clashChance(w)){
+  if(!cooling(w,p.id,q.id)&&p.party!==q.party&&(p.temper+q.temper)>=115&&droll(w)<clashChance(w)){
     if((p.friends[q.id]||0)<22)addGrudge(p,q.id,'Discusión acalorada en la plaza.',8)
     upsertPlot(w,{kind:'clash',title:'Pique entre '+p.name+' y '+q.name,summary:p.name+' y '+q.name+' chocaron por diferencias en la plaza.',cast:[p.id,q.id],heat:40})
     news(w,12,'Tensión entre '+p.name+' y '+q.name+' en '+barrios[barrio(p.x,p.y)][0]+'.',p.id,'drama')
@@ -759,7 +825,8 @@ export function dramaTick(w){
   const minute=((w.time%1440)+1440)%1440
   // Limpieza de estados caducados
   for(const p of w.people){
-    if(p.drama&&w.time>=p.drama.until)delete p.drama
+    if(p.drama&&(w.time>=p.drama.until||p.drama.kind==='gossip'&&!activeGossipBetween(w,p,w.people[p.drama.target])))delete p.drama
+    if(p.jealousUntil&&w.time>=p.jealousUntil){delete p.rival;delete p.jealousUntil}
     if(p.flirtUntil&&w.time>=p.flirtUntil){delete p.flirt;delete p.flirtUntil}
     if(p.avoidUntil&&w.time>=p.avoidUntil){delete p.avoid;delete p.avoidUntil}
   }
@@ -779,7 +846,7 @@ export function dramaTick(w){
       if(adults.length<2)continue
       const debtor=adults.find(p=>p.arrears>0)
       const owner=w.people[h.owner]
-      if(debtor&&owner&&owner.id!==debtor.id&&awake(w,owner)){
+      if(debtor&&owner&&owner.id!==debtor.id&&awake(w,owner)&&!cooling(w,owner.id,debtor.id)){
         addGrudge(owner,debtor.id,'Debe '+debtor.arrears+' monedas de alquiler.',10)
         upsertPlot(w,{kind:'house',title:'Guerra fría en Casa '+(h.id+1),summary:owner.name+' reclama el alquiler atrasado a '+debtor.name+'.',cast:[owner.id,debtor.id],heat:52})
         assignMission(w,owner,{kind:'confront',target:debtor.id,reason:'el alquiler atrasado en Casa '+(h.id+1)})
@@ -794,6 +861,7 @@ export function dramaTick(w){
       }
       if(!h.heat){
         const [a,b]=adults
+        if(cooling(w,a.id,b.id))continue
         addGrudge(a,b.id,'Nunca hay leña en nuestra casa.',6)
         upsertPlot(w,{kind:'house',title:'Casa '+(h.id+1)+' sin leña',summary:a.name+' y '+b.name+' discuten por el frío en casa.',cast:[a.id,b.id],heat:38})
         assignMission(w,a,{kind:'confront',target:b.id,reason:'la casa helada sin leña'})
@@ -805,38 +873,39 @@ export function dramaTick(w){
   // Pulso periódico de tramas diurnas
   if(minute<480||minute>1260||w.time<w.drama.nextBeat)return
   w.drama.nextBeat=w.time+beatGap(w)
-  const pool=w.people.filter(p=>awake(w,p)&&!p.drama&&!p.trip)
+  const pool=w.people.filter(p=>awake(w,p)&&!p.drama&&!p.trip&&!(p.sickUntil>w.time)&&!(p.meet>w.time)&&!(p.agenda?.pending&&p.agenda.until>w.time))
+  const start=Math.floor(w.time/beatGap(w))%Math.max(1,pool.length)
+  pool.push(...pool.splice(0,start))
   if(pool.length<2)return
 
   const roll=droll(w)
   // 1) Chisme sin entregar
-  const hotGossip=w.drama.gossip.find(g=>!g.toldToAffected&&g.knownBy.some(id=>pool.some(p=>p.id===id)))
+  const canTell=(p,g)=>g.knownBy.includes(p.id)&&!(p.honesty>=65&&g.kind==='rumor')
+  const hotGossip=w.drama.gossip.find(g=>!g.toldToAffected&&pool.some(p=>canTell(p,g))&&pool.some(p=>!g.knownBy.includes(p.id)))
   if(hotGossip&&roll<.34){
-    const teller=pool.find(p=>hotGossip.knownBy.includes(p.id))
-    const target=pool.find(p=>p.id!==teller.id&&(p.id===hotGossip.about||p.id===w.people[hotGossip.about]?.partner||!hotGossip.knownBy.includes(p.id)))
+    const teller=pool.find(p=>canTell(p,hotGossip))
+    const target=pool.find(p=>p.id!==teller.id&&!hotGossip.knownBy.includes(p.id))
     if(teller&&target){
       assignMission(w,teller,{kind:'gossip',target:target.id,about:hotGossip.about,gossipId:hotGossip.id})
       return
     }
   }
   // 2) Rencor pendiente: careo, evitación o tregua
-  const resentful=pool.find(p=>p.grudges&&Object.keys(p.grudges).some(id=>pool.some(q=>q.id===Number(id))))
-  if(resentful&&roll<.58){
-    const targetId=Number(Object.keys(resentful.grudges).find(id=>pool.some(q=>q.id===Number(id))))
-    const oldPlot=w.drama.plots.find(pl=>!pl.resolved&&pl.cast.includes(resentful.id)&&pl.cast.includes(targetId))
-    if(resentful.trait===0&&oldPlot&&w.time-oldPlot.started>720){
-      assignMission(w,resentful,{kind:'reconcile',target:targetId})
-    }else if(resentful.temper>=45){
-      assignMission(w,resentful,{kind:'confront',target:targetId,reason:resentful.grudges[targetId]})
-    }else{
-      assignMission(w,resentful,{kind:'avoid',target:targetId})
+  const conflict=nextConflict(w,pool)
+  if(conflict&&(conflict.mediator!=null||roll<.58)){
+    const {p,q,kind,reason,mediator}=conflict
+    if(assignMission(w,p,{kind,target:q.id,reason,mediator})&&kind==='avoid'){
+      const r=w.drama.bonds.find(b=>b.pair===pairKey(p.id,q.id))
+      if(r)r.until=w.time+360
     }
     return
   }
   // 3) Tentación romántica / triángulo
-  const bold=pool.find(p=>(p.mood<52||p.honesty<55||p.temper>=50)&&!p.careFor)
+  const openToFlirt=p=>p.partner==null||p.honesty<55||p.grudges?.[p.partner]||p.mood<42
+  const bold=pool.find(p=>openToFlirt(p)&&(p.mood<52||p.honesty<55||p.temper>=50)&&!p.careFor)
   if(bold&&roll<.78){
-    const candidates=pool.filter(q=>q.id!==bold.id&&q.id!==bold.partner&&!bold.parents.includes(q.id)&&!bold.children.includes(q.id))
+    const candidates=pool.filter(q=>openToFlirt(q)&&q.id!==bold.id&&q.id!==bold.partner&&!bold.parents.includes(q.id)&&!bold.children.includes(q.id)&&!q.parents.some(id=>bold.parents.includes(id))&&
+      !bold.grudges?.[q.id]&&!q.grudges?.[bold.id]&&!cooling(w,bold.id,q.id))
     if(candidates.length){
       const crush=dpick(w,candidates)
       assignMission(w,bold,{kind:'flirt',target:crush.id})
@@ -846,10 +915,14 @@ export function dramaTick(w){
   // 4) Bulo fabricado por alguien poco honesto
   const schemer=pool.find(p=>p.honesty<45)
   if(schemer&&roll<.9){
-    const target=dpick(w,pool.filter(q=>q.id!==schemer.id))
+    const target=pool.find(q=>q.id!==schemer.id&&schemer.grudges?.[q.id])||dpick(w,pool.filter(q=>q.id!==schemer.id))
     const listener=dpick(w,pool.filter(q=>q.id!==schemer.id&&q.id!==target.id))
     if(target&&listener){
-      const g=addGossip(w,{kind:'rumor',about:target.id,text:'Se rumorea que '+target.name+' oculta un asunto feo en la plaza',knower:schemer.id})
+      const claim=target.id===w.mayor?'quiere subir los impuestos a escondidas':
+        w.shops.some(s=>s.owner===target.id)?'guarda lo mejor para sus amistades':
+        target.arrears?'se gastó el alquiler en una fiesta':
+        target.partner!=null?'recibe cartas de un amor secreto':'esconde leña mientras otros pasan frío'
+      const g=addGossip(w,{kind:'rumor',about:target.id,text:'Dicen que '+target.name+' '+claim,knower:schemer.id})
       assignMission(w,schemer,{kind:'gossip',target:listener.id,about:target.id,gossipId:g.id})
       return
     }
@@ -866,6 +939,8 @@ export function dramaTick(w){
 // Confesionario puro (primera persona, sin filtros).
 export function confessionFor(w,p){
   if(p.dead)return 'Su historia ya quedó escrita en la memoria de Monteclaro.'
+  const personal=socialMemory(w,p)
+  if(personal)return personal
   const grudgeId=p.grudges&&Object.keys(p.grudges)[0]
   if(grudgeId!=null&&w.people[grudgeId]){
     return 'En la plaza pongo buena cara, pero a '+nameOf(w,Number(grudgeId))+' no se lo perdono ('+p.grudges[grudgeId]+').'

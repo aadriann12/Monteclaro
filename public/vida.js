@@ -1,3 +1,4 @@
+import {highlights as selectHighlights} from './resumen.js'
 import {local,nearest,path,points} from './calles.js'
 import {temperature} from './invierno.js'
 import {active,awake,adult,population,news,record} from './sociedad.js'
@@ -275,16 +276,7 @@ export function vidaTick(w,jobs){
 }
 
 export function buildRecap(w,sinceTime,minutes,before=null){
-  const seen=new Set()
-  const recent=w.news.filter(e=>e.time>sinceTime)
-  const source=recent.length?recent:w.news.slice(0,6)
-  const highlights=[]
-  for(const e of source){
-    if(seen.has(e.text))continue
-    seen.add(e.text)
-    highlights.push({time:e.time,icon:e.icon,text:e.text,who:e.who,link:e.link})
-    if(highlights.length>=8)break
-  }
+  const highlights=selectHighlights(w,sinceTime)
   const deltas=before?{
     pop:population(w)-before.pop,
     gold:w.gold-before.gold,

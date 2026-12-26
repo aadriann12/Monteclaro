@@ -32,6 +32,8 @@ function realign(w,delta){
       pl.started+=delta;pl.updated+=delta
       if(pl.resolved!=null)pl.resolved+=delta
     }
+    for(const b of w.drama.bonds||[]){b.time+=delta;b.until+=delta}
+    for(const s of w.drama.stories||[])s.time+=delta
     for(const g of w.drama.gossip||[])g.time+=delta
   }
   if(w.vega){
