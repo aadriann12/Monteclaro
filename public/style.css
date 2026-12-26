@@ -378,3 +378,24 @@ body:has(#drawer:not([hidden])) #east{display:none}
 #content .balloon.tone-reconcile{background:#1d4238;border-left:3px solid #89e1ae}
 .chip.rose{color:#ff9ccc;border-color:#ff85c066}
 .chip.coral{color:#ff9d8f;border-color:#ff6b6b66}
+
+/* Resumen de la visita */
+.digest{display:grid;gap:9px}
+.digestHead,.byline{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--dim);gap:5px}
+.digestHead span{color:var(--paper)}
+.digest .story{--accent:var(--gold);display:grid;grid-template-columns:48px minmax(0,1fr) 9px;align-items:center;gap:9px;padding:10px 9px;border-radius:11px;border:1px solid var(--line);border-left:3px solid var(--accent);background:#12172973;text-align:left;white-space:normal;color:var(--paper)}
+.digest .story.hot{--accent:#ff9b94}
+.digest .story.good{--accent:var(--mint)}
+.digest .story:hover,.digest .story:focus-visible{background:#ffffff0b;border-color:var(--accent)}
+.story .portraits{display:flex;justify-content:center;align-items:center}
+.story .portraits i{flex:none;width:29px;height:32px}
+.story .portraits i+i{margin:12px 0 0 -10px}
+.story .lead{overflow-wrap:anywhere;line-height:1.28}
+.story .byline{font-size:11px;padding-bottom:3px}
+.byline span{letter-spacing:.6px;text-transform:uppercase;font-weight:900;color:var(--accent)}
+.story b{font-size:15px;display:block}
+#content .story small{margin-top:3px}
+.story>span:last-child{color:var(--dim);font-size:21px}
+.digest .quiet{text-align:center;padding:24px 12px}
+.quiet b{display:block;color:var(--mint);margin:7px 0}
+@media(max-width:390px){.digest .story{gap:6px;padding:8px 6px}.story b{font-size:14px}}

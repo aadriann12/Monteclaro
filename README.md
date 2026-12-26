@@ -47,15 +47,21 @@ El modelo de trigramas de `lib/voz.js` genera frases en español a partir de un 
 
 La aplicación funciona sin claves de terceros. Las peticiones consumen la cuota de Vercel del proyecto. Si la función deja de responder, las rutinas locales mantienen la simulación y las conversaciones con el jugador quedan pendientes de recuperar conexión.
 
+## Convivencia y resumen
+
+Los vecinos recuerdan los conflictos por pareja. Un testigo cercano puede defender a uno o mediar entre ambos. La confianza, el temperamento y las disculpas anteriores influyen en las treguas. El motor y el confesionario funcionan sin Gemini.
+
+**Resumen** destaca hasta tres historias de las últimas 12 horas. Al regresar tras 15 minutos o más se resume la ausencia, con un máximo de 24 horas. En la villa común se guarda el minuto de la última visita en este navegador. El diario conserva el detalle. El resumen se calcula con hechos registrados en la partida.
+
 ## Gemini privado
 
 La villa pública funciona por sí sola. Para habilitar la función privada para un adulto, configura en Vercel los secretos de producción `GEMINI_API_KEY` y `MONTECLARO_ACCESS_CODE` (código independiente, aleatorio, mínimo 16 caracteres). Usa un proyecto de Google apto con facturación y créditos verificados. El acceso a Vercel Blob privado requiere `BLOB_READ_WRITE_TOKEN` o `BLOB_STORE_ID`. Vuelve a desplegar después de cambiar las variables.
 
 En **Ajustes → Gemini 3.5 Flash-Lite**, introduce únicamente el código de la villa. Se conserva en memoria hasta desconectar o recargar. Usa solamente información ficticia. La función remite a Google el estado resumido de la ciudad y fichas con nombre, edad, economía, rasgos, historia, secreto y un recuerdo reciente. En el chat se añade el mensaje. El parámetro `store` se fija en `false`. El juego guarda intercambios en el navegador. El contador de Blob solo guarda importes, recuentos y marcas de tiempo.
 
-Las rondas ocurren cada cinco minutos reales de simulación visible y activa, con un máximo de dos grupos de seis adultos disponibles. Si hay más, rotan. El motor local prioriza las necesidades urgentes. Las parejas propuestas por Gemini se buscan para hablar y el intercambio queda en el diario si coinciden. El chat libre admite 280 caracteres por turno, con un intervalo mínimo de doce segundos compartido. Al ocultar o pausar la pestaña se cancelan las solicitudes en curso en el navegador. Las ya enviadas podrían consumir saldo.
+Con Gemini conectado y la pestaña activa, el juego pide como máximo una ronda cada 30 minutos. Se elige un grupo de dos a seis adultos disponibles. Se da prioridad a los protagonistas de una trama reciente y el resto de plazas rota según el tiempo que llevan sin participar. El servidor aplica la misma espera entre rondas de todas las sesiones. El motor local prioriza las necesidades urgentes. Las parejas propuestas por Gemini se buscan para hablar y el intercambio queda en el diario si coinciden. El chat libre admite 280 caracteres por turno, con un intervalo mínimo de doce segundos compartido. Al ocultar o pausar la pestaña se cancelan las solicitudes en curso en el navegador. Las ya enviadas podrían consumir saldo.
 
-La función reserva por adelantado un importe conservador en un registro compartido con escrituras condicionales. La ventana móvil de 31 días se redondea por horas y admite hasta 8 USD y 1.900 reservas. Cada reserva cubre una ronda completa o un turno de chat. Se cuenta un token por byte de JSON más margen y el máximo de salida (490 por grupo o 180 por chat). Las reservas se mantienen en caso de errores de red. Si el registro falla se omite Gemini. El cálculo usa [precios estándar de texto de Google](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) de 0,30 y 2,50 USD por millón de tokens de entrada y salida. Es una protección de la aplicación. La factura y los créditos disponibles dependen del proveedor y del resto del uso del proyecto.
+La función reserva por adelantado un importe conservador en un registro compartido con escrituras condicionales. La ventana móvil de 31 días se redondea por horas y admite hasta 8 USD y 1.900 reservas. Cada reserva cubre una ronda completa o un turno de chat. Se cuenta un token por byte de JSON más margen y el máximo de salida (580 por grupo o 180 por chat). Las reservas se mantienen en caso de errores de red. Si el registro falla se omite Gemini. El cálculo usa [precios estándar de texto de Google](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) de 0,30 y 2,50 USD por millón de tokens de entrada y salida. Es una protección de la aplicación. La factura y los créditos disponibles dependen del proveedor y del resto del uso del proyecto.
 
 ## Guardado
 

@@ -10,7 +10,7 @@ import {mind} from './mente.js'
 import {period,replay} from './continuidad.js'
 import {rooms,visit,refreshRoom} from './interiores.js'
 import {madrid,bedtime,wakeTime} from './reloj.js'
-import {batch,accept,snapshot,forgetPlans,interval} from './planes.js'
+import {sceneBatch,accept,snapshot,forgetPlans,interval} from './planes.js'
 import {barrios,barrio,mapWidth,mapHeight} from './calles.js'
 import {establish,goals,parties,modes,population,active,awake,adult,resident,moveIn,isOpen,incident,investigate,judge,news,record} from './sociedad.js'
 import {updateTown,createCitizen,jobs,traits,now,policies,structures,sites,day,clock,newWorld,syncTime,walk,tally,vote,cloudInput,applyCloud} from './mundo.js'
@@ -18,6 +18,7 @@ import {regionPreview,miniature,camera,draw,controls,ready,go,zoom,pan} from './
 
 const $=id=>document.getElementById(id)
 const storeKey='monteclaro.villa.5'
+const commonVisitKey='monteclaro.comun.vista'
 const shared=new URLSearchParams(location.search).get('villa')==='comun'
 let canonical,updating=false,retryAfter=0,offline=false,serverMinute
 async function getWorld(){
@@ -49,7 +50,7 @@ function syncShared(){
     getWorld().then(world=>{
       canonical=world
       offline=false
-      if(!paused){w=structuredClone(world);worldRev++;hud();if(panel==='people')renderPeople();else if(panel==='chat'&&w.people[selected].bed)render()}
+      if(!paused){w=structuredClone(world);worldRev++;hud();if(panel==='people')renderPeople();else if(panel==='chat'&&w.people[selected].bed)render();showSharedRecap()}
     }).catch(()=>{offline=true;toast('Sin conexión. Reintentando en 30 segundos…')})
       .finally(()=>{updating=false})
   }
@@ -77,13 +78,32 @@ options.sound??=false
 document.body.classList.toggle('winter',options.winter)
 let detail=0,watched=false,lastCut=0,hiddenAt=0,answer='',question=0,chatBusy=false
 let worldRev=0,renderedRev=-1,renderedPanel=null,peopleScope='alive',lastRecap=null,relationMode='all',lastMinuteChime=-1
+let pendingVisit
+function showSharedRecap(){
+  if(pendingVisit===undefined||document.hidden||paused)return
+  const since=pendingVisit
+  pendingVisit=undefined
+  if(panel&&panel!=='recap')return
+  const minutes=since==null||since>w.time?720:Math.min(1440,w.time-since)
+  if(minutes<15)return
+  lastRecap={...buildRecap(w,w.time-minutes,minutes),first:since==null}
+  open('recap')
+}
 function resume(then){
-  if(shared){if(!paused&&syncShared()&&panel==='people')renderPeople();hud();return}
+  if(shared){
+    let last=null
+    try{last=localStorage.getItem(commonVisitKey)}catch{}
+    pendingVisit=last!=null&&Number.isSafeInteger(Number(last))?Number(last):null
+    if(!paused&&syncShared()&&panel==='people')renderPeople()
+    if(!updating)showSharedRecap()
+    hud()
+    return
+  }
   const before={time:w.time,pop:population(w),gold:w.gold,food:w.food,wood:w.wood}
   const n=syncTime(w,Date.now(),!!then&&options.away&&!paused)
   if(n>0){
     worldRev++
-    if(n>=15){lastRecap=buildRecap(w,before.time,n,before);open('recap')}
+    if(n>=15&&panel!=='chat'){lastRecap=buildRecap(w,w.time-n,n,before);open('recap')}
     else toast('La villa avanzó '+n+' min durante tu ausencia.')
   }
   if(panel==='people')renderPeople()
@@ -95,8 +115,8 @@ let panel=null,speed=1,paused=savedAt===0,elapsed=0,selected=0,filter='',distric
 let state=options.cloud?'Conectando…':'Desactivada',nextBrain=0,requesting=false
 const pretty=n=>n.toLocaleString('es-ES')
 const esc=t=>String(t).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const icon=id=>'<i data-icon="'+id+'"></i>'
-const face=p=>'<i data-face="'+p.avatar+'"></i>'
+const icon=id=>'<i data-icon="'+Number(id)+'"></i>'
+const face=p=>'<i data-face="'+Number(p.avatar)+'"></i>'
 const person=p=>p.name+' '+p.last
 const place=p=>barrios[barrio(p.x,p.y)][0]
 const button=(act,txt,cls='primary')=>'<button class="'+cls+'" data-action="'+act+'">'+txt+'</button>'
@@ -120,7 +140,10 @@ function toast(txt){
 }
 let warned=false
 function save() {
-  if(shared)return
+  if(shared){
+    try{localStorage.setItem(commonVisitKey,String(w.time))}catch{}
+    return
+  }
   try {localStorage.setItem(storeKey,JSON.stringify({world:w,options,savedAt:paused?0:Date.now()}))}
   catch {if(!warned)toast('No se pudo guardar en este navegador.');warned=true}
 }
@@ -333,7 +356,7 @@ function gemPanel(){
     '<p>Acceso privado para adultos. Al conectar, Google recibe fichas ficticias con sus nombres, historias, secretos, recuerdos y tus mensajes. Usa solo datos inventados. El código se conserva en esta pestaña hasta recargar.</p>','Conectar Gemini')
   return '<h3>Gemini 3.5 Flash-Lite</h3><p class="note">'+esc(gemStatus)+'</p>'+
     (spent==null?'':meter('Reserva estimada · 31 días',spent/80000,(spent/1e6).toFixed(3)+' / 8 USD'))+
-    '<p>Una ronda cada 5 minutos con la villa abierta, hasta 12 adultos por turno. El límite es compartido y se calcula antes de consultar a Google.</p>'+
+    '<p>Como máximo una ronda cada 30 minutos con hasta 6 vecinos disponibles. El resumen y la memoria social funcionan sin Gemini. La reserva es una estimación de la aplicación, no el saldo de Google.</p>'+
     '<p>'+(w.geminiRounds||0)+' rondas completadas · '+(w.geminiActions||0)+' decisiones ejecutadas</p>'+controls
 }
 async function checkSetup(){
@@ -376,16 +399,15 @@ async function unlock(code){
 }
 async function round(){
   if(!access||!options.cloud||roundBusy||Date.now()<nextRound)return
-  const world=w,group=batch(w)
-  if(!group.length){nextRound=Date.now()+30000;gemStatus='En descanso · Sin consultas a Gemini';return}
+  const world=w,group=sceneBatch(w)
+  if(!group.length){nextRound=Date.now()+60000;gemStatus='Esperando a dos vecinos libres · Sin consultas a Gemini';return}
   roundBusy=true;nextRound=Date.now()+interval+500
   gemStatus='Gemini está preparando los planes…'
   try{
     const data=await callGemini({kind:'round',...snapshot(w,group)})
     if(w!==world||!access||document.hidden||paused)return
     accept(w,group,data.groups)
-    const received=data.groups.filter(Boolean).length
-    gemStatus='Gemini conectado · '+received+'/'+data.groups.length+' lotes recibidos a las '+clock(w.time)
+    gemStatus='Gemini conectado · '+group.length+' vecinos a las '+clock(w.time)
     worldRev++
     save()
   }catch(e){
@@ -440,7 +462,7 @@ function settings(){
     '<input type="file" id="importFile" accept="application/json" hidden>'+
     button('reset','Reiniciar ciudad','secondary danger')
 }
-const sections={drama:[5,'Tramas y salseo'],recap:[12,'Mientras no estabas'],relations:[5,'Relaciones y familia'],board:[12,'Tablón vecinal'],visitor:[8,'Visitante'],chronicle:[10,'Crónica y gráficas'],vega:[8,'La Vega'],spot:[8,'Lugar de La Vega'],winter:[11,'Navidad en Monteclaro'],rooms:[11,'Interiores'],danger:[12,'Confirmar suceso'],create:[0,'Nuevo habitante'],manage:[13,'Editar la villa'],paper:[12,'El diario'],law:[0,'Justicia'],case:[12,'Expediente'],stores:[9,'Tiendas'],shop:[9,'Negocio'],houses:[11,'Viviendas'],home:[11,'Vivienda'],chat:[5,'Conversación'],edit:[13,'Editar vecino'],found:[9,'Nuevo negocio'],map:[8,'Mapa de Monteclaro'],people:[null,'Habitantes'],politics:[6,'Gobierno'],works:[7,'Obras'],economy:[9,'Economía'],person:[null,'Habitante'],events:[10,'Actividad'],settings:[14,'Ajustes'],reset:[11,'Reiniciar ciudad']}
+const sections={drama:[5,'Tramas y salseo'],recap:[12,'Lo esencial'],relations:[5,'Relaciones y familia'],board:[12,'Tablón vecinal'],visitor:[8,'Visitante'],chronicle:[10,'Crónica y gráficas'],vega:[8,'La Vega'],spot:[8,'Lugar de La Vega'],winter:[11,'Navidad en Monteclaro'],rooms:[11,'Interiores'],danger:[12,'Confirmar suceso'],create:[0,'Nuevo habitante'],manage:[13,'Editar la villa'],paper:[12,'El diario'],law:[0,'Justicia'],case:[12,'Expediente'],stores:[9,'Tiendas'],shop:[9,'Negocio'],houses:[11,'Viviendas'],home:[11,'Vivienda'],chat:[5,'Conversación'],edit:[13,'Editar vecino'],found:[9,'Nuevo negocio'],map:[8,'Mapa de Monteclaro'],people:[null,'Habitantes'],politics:[6,'Gobierno'],works:[7,'Obras'],economy:[9,'Economía'],person:[null,'Habitante'],events:[10,'Actividad'],settings:[14,'Ajustes'],reset:[11,'Reiniciar ciudad']}
 function render() {
   if(!panel)return
   const body=$('content'),scroll=body.scrollTop
@@ -482,7 +504,7 @@ function render() {
     body.querySelectorAll('[data-action]').forEach(el=>{
       if(blocked.has(el.dataset.action.split(':')[0]))el.remove()
     })
-    if(panel!=='settings')body.insertAdjacentHTML('afterbegin','<div class="readMode">Villa común · Solo lectura '+button('switchVilla','Mi partida ›','')+'</div>')
+    if(panel!=='settings'&&panel!=='recap')body.insertAdjacentHTML('afterbegin','<div class="readMode">Villa común · Solo lectura '+button('switchVilla','Mi partida ›','')+'</div>')
   }
   if(panel==='relations')drawRelations(body.querySelector('.graphCanvas'),w,selected,relationMode,id=>select(id))
   if(panel==='chronicle')drawCharts(body.querySelector('.chartCanvas'),w.chronicle)
@@ -517,6 +539,7 @@ const blocked=new Set('stoke soup save reset confirm vote edit create manage fou
 function action(value){
   const [act,param]=value.split(':'),id=Number(param)
   if(shared&&blocked.has(act))return
+  if(act==='recap')lastRecap=null
   if(act==='switchVilla'){save();location.href=shared?'/':'/?villa=comun';return}
   if(act==='inside'){visit(w,id,icons,options.winter);return}
   if(act==='leaveRoom'){$('room').close();return}
@@ -780,14 +803,21 @@ function winterPanel(){
 }
 function recapPanel(){
   const r=lastRecap||buildRecap(w,w.time-720,720)
-  const sign=n=>n>0?'+'+n:String(n)
-  return '<p class="note">Resumen de los últimos '+pretty(r.minutes)+' minutos en Monteclaro · '+r.temp+' °C ahora.</p>'+
-    (r.deltas?'<div class="chips"><span class="chip">Vecinos '+sign(r.deltas.pop)+'</span><span class="chip gold">Oro '+sign(r.deltas.gold)+'</span><span class="chip">Raciones '+sign(r.deltas.food)+'</span><span class="chip">Madera '+sign(r.deltas.wood)+'</span></div>':'')+
-    festivalCard()+
-    (r.visitor?button('visitor','★ '+esc(r.visitor.name)+' · '+esc(r.visitor.role)):'')+
-    '<p>Encargos completados hoy: <b>'+r.boardDone+'</b></p>'+
-    '<h3>Sucesos destacados</h3>'+(r.highlights.map(e=>button(e.link||(e.who!=null?'person:'+e.who:'events'),'<time>D'+(1+Math.floor(e.time/1440))+' · '+clock(e.time)+'</time>'+icon(e.icon)+'<span>'+esc(e.text)+'</span>','entry')).join('')||'<p>No hubo incidentes destacados durante tu ausencia.</p>')+
-    choices(button('paper','Abrir el diario','secondary'),button('board','Tablón vecinal','secondary'))
+  const duration=(r.minutes>=60?Math.floor(r.minutes/60)+' h ':'')+(r.minutes%60?r.minutes%60+' min':'')
+  const periodLabel=lastRecap&&!r.first?'A tu vuelta · '+duration:'Últimas 12 horas'
+  const cards=r.highlights.map(e=>{
+    const days=Math.floor(w.time/1440)-Math.floor(e.time/1440)
+    const stamp=(days===1?'Ayer · ':days>1?'Día '+(day(w)-days)+' · ':'')+clock(e.time)
+    const art=e.cast.slice(0,2).map(id=>face(w.people[id])).join('')||icon(e.icon)
+    const tone=['Conflicto','Celos','Ruptura','Justicia','Corrupción'].includes(e.label)?'hot':
+      ['Nueva pareja','Boda','Nacimiento','Reconciliación','Inauguración'].includes(e.label)?'good':''
+    return button(e.link,'<span class="portraits">'+art+'</span><span class="lead">'+
+      '<span class="byline"><span>'+esc(e.label)+'</span><time>'+stamp+'</time></span>'+
+      '<b>'+esc(e.title)+'</b>'+(e.text?'<small>'+esc(e.text)+'</small>':'')+'</span><span aria-hidden="true">›</span>','story '+tone)
+  }).join('')
+  return '<div class="digest"><div class="digestHead"><span>'+(shared?'Villa común':'Mi partida')+'</span>'+periodLabel+'</div>'+
+    (cards||'<div class="quiet">'+icon(11)+'<b>Monteclaro está en calma</b><small>No ha habido grandes cambios en este tiempo.</small></div>')+
+    choices(w.people.some(p=>awake(w,p))?button('watchDrama','▶ Seguir las tramas'):button('drama','Ver las tramas'),button('paper','Diario completo','secondary'))+'</div>'
 }
 function relationsPanel(){
   const couples=[],strong=[],tensions=[],flirts=[]
@@ -909,9 +939,9 @@ function extension(type){
     '<h3>Prisión</h3>'+(w.people.filter(q=>q.jail>w.time).map(q=>relative(q.id,'Sale el día '+(1+Math.floor(q.jail/1440))+' a las '+clock(q.jail))).join('')||'<p>Sin reclusos.</p>')
   if(type==='danger')return '<p>Un vecino adulto de esta partida morirá permanentemente. La guardia abrirá un caso y sus bienes pasarán a sus herederos.</p>'+button('simulate','Confirmar suceso')+button('law','Cancelar','secondary')
   if(type==='case')return caseView(w.cases.find(c=>c.id===detail))
-  if(type==='paper')return (w.visitor?button('visitor','★ '+esc(w.visitor.name)+' está en la plaza'):'')+
+  if(type==='paper')return button('recap','Ver lo esencial','secondary')+(w.visitor?button('visitor','★ '+esc(w.visitor.name)+' está en la plaza'):'')+
     button('drama','🔥 Tramas y salseo')+
-    festivalCard()+choices(button('recap','Resumen reciente','secondary'),button('board','Tablón vecinal','secondary'),button('relations','Relaciones','secondary'),button('chronicle','Crónica y gráficas','secondary'))+
+    festivalCard()+choices(button('board','Tablón vecinal','secondary'),button('relations','Relaciones','secondary'),button('chronicle','Crónica y gráficas','secondary'))+
     button('vega','La Vega · Crónica y cámara','secondary')+'<div class="gazette"><h3>La Voz de Monteclaro</h3><time>Día '+day(w)+' · '+population(w)+' vecinos · '+w.shops.length+' negocios</time>'+
     w.news.slice(0,8).map(e=>button(e.link||(e.who!=null?'person:'+e.who:'events'),'<time>Día '+(1+Math.floor(e.time/1440))+' · '+clock(e.time)+'</time>'+esc(e.text),'')).join('')+
     '</div>'+button('watch','▶ Modo espectador')+button('events','Toda la actividad','secondary')+'<h3>Voces de la plaza</h3>'+discussions()
