@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {newWorld,tick,cloudInput,applyCloud} from '../public/mundo.js'
 import {active,population,chat} from '../public/sociedad.js'
-import {accept,batch,snapshot,forgetPlans} from '../public/planes.js'
+import {upsertPlot} from '../public/drama.js'
+import {remember} from '../public/convivencia.js'
+import {accept,batch,snapshot,forgetPlans,interval,sceneBatch} from '../public/planes.js'
 import {consult,unpack} from '../lib/gemini.js'
 import {allocate,reserve} from '../lib/presupuesto.js'
 
@@ -28,7 +30,7 @@ test('Dos grupos de seis. Una reserva cubre ambos y los planes llegan al motor',
   let calls=0,locks=0
   const lock=async(kind,cost)=>{
     assert.equal(kind,'round');assert.equal(calls,0);locks++
-    console.log('Reserva de 30 días a 4 h diarias (USD)',cost*1440/1e6)
+    assert.ok(cost>0)
     return {spent:cost}
   }
   const send=async(url,{body})=>{
@@ -89,4 +91,40 @@ test('Dos instancias que leen la misma versión solo pueden reservar una vez',as
   const outcomes=await Promise.allSettled([reserve('round',100,io),reserve('round',100,io)])
   assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1)
   assert.equal(rev,2)
+})
+
+test('Una ronda de la interfaz usa una sola consulta, con la trama y el contexto personal',async()=>{
+  const w=newWorld(5102,600)
+  const [a,b]=w.people.slice(9)
+  upsertPlot(w,{kind:'clash',title:'Problemas de alquiler',cast:[a.id,b.id],summary:'Hay una deuda.',heat:74})
+  remember(w,a,b,'fight','el alquiler')
+  w.people[0].bed=true
+  w.people[1].trip={id:1}
+  w.people[2].sickUntil=w.time+60
+  const group=sceneBatch(w)
+  assert.equal(group.length,6)
+  assert.ok(group.includes(a)&&group.includes(b))
+  assert.ok(!group.some(p=>p.id<3))
+  const snap=snapshot(w,group)
+  assert.match(snap.info,/alquiler/)
+  assert.match(snap.people[group.indexOf(a)],/Discutí con/)
+  let calls=0
+  const reply=await consult(request({...snap,kind:'round'}),{env,
+    lock:async(kind,cost)=>{assert.ok(cost>0&&cost<8000000);return {spent:cost}},
+    send:async()=>{calls++;return Response.json(modelResponse(JSON.stringify(scene)))}})
+  assert.equal(calls,1)
+  assert.equal(reply.status,200)
+  accept(w,group,(await reply.json()).groups)
+  w.time+=31
+  assert.ok(sceneBatch(w).some(p=>!group.includes(p)))
+  for(const person of w.people.slice(1))person.bed=true
+  assert.deepEqual(sceneBatch(w),[])
+})
+test('El servidor y la interfaz espacian las rondas media hora sin bloquear el chat',()=>{
+  const t=Date.parse('2026-12-01T10:00:00Z')
+  const first=allocate({rows:[]},'round',1000,t)
+  assert.equal(interval,30*60*1000)
+  assert.equal(allocate(structuredClone(first.state),'round',1000,t+interval-1).reason,'wait')
+  assert.equal(allocate(structuredClone(first.state),'round',1000,t+interval).spent,2000)
+  assert.equal(allocate(first.state,'chat',1000,t+15000).spent,2000)
 })

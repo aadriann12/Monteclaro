@@ -1,16 +1,34 @@
+import {socialMemory} from './convivencia.js'
 import {temperature} from './invierno.js'
 import {weather,profileOf} from './realismo.js'
-import {dramaSummary,dramaLabels} from './drama.js'
+import {activePlots,dramaLabels} from './drama.js'
 import {mind} from './mente.js'
 import {awake,goals,parties,record,population} from './sociedad.js'
 import {jobs,traits,day,clock,structures} from './mundo.js'
 
-export const interval=300000
+export const interval=30*60*1000
+
+// Una única escena por ronda. Primero se reúnen los protagonistas de una
+// historia reciente y las demás plazas rotan por tiempo sin participar.
+function focus(w,people){
+  const ids=new Set(people.map(p=>p.id))
+  return activePlots(w).find(pl=>w.time-pl.updated<720&&pl.cast.slice(0,2).every(id=>ids.has(id)))
+}
+export function sceneBatch(w){
+  const free=w.people.filter(p=>awake(w,p)&&!p.trip&&!(p.sickUntil>w.time)&&
+    !(p.meet>w.time)&&!(p.drama?.until>w.time)&&!(p.agenda?.pending&&p.agenda.until>w.time))
+  if(free.length<2)return []
+  free.sort((a,b)=>(a.lastScene??-1)-(b.lastScene??-1)||a.id-b.id)
+  const scene=focus(w,free)
+  const cast=scene?free.filter(p=>scene.cast.slice(0,3).includes(p.id)):[]
+  return [...new Set([...cast,...free])].slice(0,6)
+}
 export function snapshot(w,people){
-  const mark=w.playerMarks?.[0],plot=dramaSummary(w)
+  const mark=w.playerMarks?.[0],scene=focus(w,people)
+  const plot=scene?('En curso: '+scene.title+'. '+scene.summary).slice(0,110):''
   const info=['Día '+day(w),clock(w.time),`Navidad, ${weather(w).label}, ${temperature(w.time)} °C y ${w.wood} de madera`,population(w)+' habitantes',w.food+' raciones',
     w.gold+' monedas públicas',w.current?'Obra: '+structures[w.current.type][0]:'Sin obra',
-    w.cases.filter(c=>c.status==='Abierto').length+' casos abiertos',plot,mark?'Reciente: '+mark.text:''].filter(Boolean).join(', ').slice(0,320)
+    w.cases.filter(c=>c.status==='Abierto').length+' casos abiertos',mark?'Reciente: '+mark.text.slice(0,70):'',plot].filter(Boolean).join(', ').slice(0,320)
   return {info,people:people.map(p=>{
     const partner=w.people[p.partner],prof=profileOf(p)
     const grudgeId=p.grudges&&Object.keys(p.grudges)[0]
@@ -24,14 +42,15 @@ export function snapshot(w,people){
     const lastSaid=(w.talks||[]).find(t=>t.a===p.id)?.subject?.slice(0,36)||''
     const memory=p.book[0]?.[1]||p.memories[0]?.[1]||''
     return [p.name,p.age+' años',jobs[p.job],traits[p.trait],prof.socialLabel+', habla '+prof.voiceStyle,mind(w,p).label,
+      socialMemory(w,p),
+      grudgeId!=null&&w.people[grudgeId]?'rencor '+w.people[grudgeId].name+': '+String(p.grudges[grudgeId]).slice(0,40):'',
+      partner?'pareja '+partner.name:'',
       p.sickUntil>w.time?'resfriado':'',p.courting!=null?'corteja a '+(w.people[p.courting]?.name||''):'',
       flirt?'tontea con '+flirt.name:'',dramaPlan?'plan '+dramaPlan:'',
       mate?'casa con '+mate.name:'',rival?'rival '+rival.name:'',
       goals[p.goal],parties[p.party],
       p.coins+' monedas','sac/ene/án '+[p.full,p.energy,p.mood].join('/'),
       p.cold>=25?'frío '+p.cold+'%':'',home?.heat?'casa cálida':'casa sin leña',
-      partner?'pareja '+partner.name:'',
-      grudgeId!=null&&w.people[grudgeId]?'rencor '+w.people[grudgeId].name+': '+String(p.grudges[grudgeId]).slice(0,28):'',
       favorId!=null&&w.people[favorId]?'favor a '+w.people[favorId].name:'',
       known?'sabe secreto de '+w.people[known.about].name:'',
       lastSaid?'ya dijo «'+lastSaid+'»':'',
@@ -55,6 +74,7 @@ export function accept(w,group,results){
     plans.forEach(([action,party,line],i)=>{
       const p=part[i]
       if(!p||!awake(w,p))return
+      p.lastScene=w.time
       p.agenda={action:action===4&&!w.current?0:action,until,pending:true}
       p.party=party;p.idea=line;p.plan=null
       record(w,p,'«'+line+'»')
