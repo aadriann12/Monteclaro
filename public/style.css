@@ -210,7 +210,6 @@ h3{font-size:16px;font-weight:900;margin:16px 0 8px}
   .tools,.feed{bottom:calc(90px + env(safe-area-inset-bottom))}
 }
 @media(max-width:370px){
-  .brand img{display:none}
   .counters button+button:before{margin:0 2px}
 }
 @media(max-height:600px) and (min-width:556px){
@@ -329,7 +328,8 @@ body.winter #room header{background:#81243a}
 body.winter .feed{background:linear-gradient(#1b4247fa,#132c36fa)}
 @media(max-width:960px) and (min-height:671px) and (max-height:740px){.extra button{padding-block:2px}.extra{gap:3px}}
 @media(max-width:555px){.brand b{font-size:clamp(16px,4.9vw,21px)}.brand>span{min-width:0}}
-@media(max-width:395px){.brand img{display:none}}
+@media(max-width:395px){.brand{gap:4px;padding-inline:4px}.brand img{width:clamp(20px,7vw,28px);height:auto}.brand .place svg{display:none}.brand .place{font-size:11px}}
+@media(max-width:345px){.timebar{padding-inline:1px}.timebar button{width:26px}.brand .place{max-width:84px;white-space:nowrap;overflow:hidden}}
 
 /* El valle oriental */
 #mini,#content .overview{aspect-ratio:2626/992}
